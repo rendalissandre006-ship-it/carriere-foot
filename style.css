@@ -563,5 +563,6 @@ svg.ph.ph{width:100%;height:100%;position:static;display:block;overflow:hidden}
 .el-f{display:grid;gap:.75rem}.el-joueurs{position:relative}.el-joueurs i{position:absolute;right:-.25rem;top:-.25rem;min-width:1.125rem;height:1.125rem;border-radius:.625rem;background:var(--jaune);color:#04150f;font:700 max(10px,.6875rem)/1.125rem system-ui;text-align:center}
 button.continuer.fort.el-pret{background:var(--plan);color:var(--ink);border-color:var(--jaune)}button.continuer.fort.el-pret::after{display:none}
 .el-duel{display:flex;flex-wrap:wrap;gap:.5rem 1rem;align-items:center;justify-content:center;text-align:center;border:1px solid var(--trait);border-radius:.625rem;padding:.75rem 1rem;background:var(--bg)}.el-duel p{margin:0}.el-duel .petit{flex-basis:100%}
+#el-horloge{padding:0 1rem;font-variant-numeric:tabular-nums;white-space:nowrap}
 
 @media (pointer:coarse){input:not([type=checkbox],[type=radio],[type=range]),select,textarea{font-size:max(16px,1rem)}}

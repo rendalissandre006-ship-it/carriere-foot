@@ -680,7 +680,7 @@ function equipes2d(m) {
 }
 function lancerDirect(duel) {
   const x = M.aJouer(etat).find(x => x.ligne.includes(monClub())); if (!x) return;
-  confsAdjoint(x); const m = M.commencer(etat, x); direct = { x, m, vue: 'match', autres: EL?.actif() ? EL.autres(x) : M.jouerAutres(etat, x), vitesse: 1, mode: lire('mode2d') || 'forts', pause: true, mi: false, acc: 0, file: [], vus: [], score: [0, 0], stats: null, dit: {} }; if (duel) direct.duel = m.adjoint = true;
+  confsAdjoint(x); const m = M.commencer(etat, x); direct = { x, m, vue: 'match', autres: EL?.actif() ? EL.autres(x) : M.jouerAutres(etat, x), vitesse: 1, mode: lire('mode2d') || 'forts', pause: true, mi: false, acc: 0, file: [], vus: [], score: [0, 0], stats: null, dit: {} }; if (duel) { direct.duel = duel.ouvrir(m, voirDuel); if (direct.mode !== 'texte') direct.mode = 'entier'; }
   $('#info').textContent = ''; scrollTo(0, 0); dessinerDirect(); direct.t2d = new Match2D($('#pelouse'), equipes2d(m), !!m.derby); direct.t2d.possession(m.possession); photoStats(); direct.avant = performance.now(); direct.image = requestAnimationFrame(image2d);
   afficheDerby(m, () => causeries(m, 'avant', () => { direct.pause = false; majDirect(); }));
 }
@@ -730,9 +730,32 @@ function panneauPrimes() {
   <p class="petit doux">Une prime promise n’est payée que si elle est gagnée. Budget des primes de match : il reste ${eurN(E.reste)} sur ${eurN(E.total)}.</p>`);
 }
 const photoStats = () => { const s = c => ({ tirs: c.tirs, cadres: c.cadres, xg: c.xg, corners: c.corners, fautes: c.fautes, jaunes: c.jaunes.length, exclus: c.exclus.length }); direct.stats = { dom: s(direct.m.dom), ext: s(direct.m.ext), pos: direct.m.possession }; };
+// Match en direct contre un autre joueur (table, dans en-ligne.js). Les gestes partent au serveur et reviennent datés, dans le même ordre pour les deux.
+function voirDuel(quoi, cote, r) {
+  const d = direct, m = d?.m; if (!d) return; const mien = cote && m[cote].club === monClub();
+  if (quoi === 'pause') { d.vue = 'apercu'; photoStats(); majDirect(); const c = m.dom.club === monClub() ? 'dom' : 'ext'; if (Ves.mode(etat, monClub()) === 'moi' && !d.duel?.vieux(46)) { parole = { m, moment: 'mi', file: [c], fin: v => { d.vue = v === 'banc' ? 'tactique' : 'apercu'; majDirect(); banc(); } }; dessinerParole(); } return; }
+  if (quoi === 'reprise') { if (parole) { parole = null; fen.close(); } if (d.vue === 'apercu') d.vue = 'match'; majDirect(); banc(); return; }
+  if (quoi === 'mi' || quoi === 'cri') { if (!r || !mien) return; const t = `« ${r.phrase} » ${r.texte}`; if (quoi === 'cri') d.dit[periode(m) + cote] = t; else d.dit['mi' + cote] = 1; reveler({ min: m.minute, type: 'texte', texte: (r.par ? r.par + ' parle au vestiaire : ' : '') + t }); dire(r.effets[0][1]); return banc(); }
+  if (['formation', 'echanger', 'remplacer'].includes(quoi) && r) d.t2d.placer(equipes2d(m));
+  if (!mien) return; d['sort' + cote] = d['entre' + cote] = null; const nom = id => M.joueur(etat, id).nom;
+  if (!r) dire(quoi === 'echanger' ? 'Le gardien ne peut pas changer de place.' : quoi === 'tactique' || quoi === 'formation' ? '' : 'Ce changement n’est pas possible.');
+  else if (quoi === 'remplacer') dire(`${nom(r.entre)} remplace ${nom(r.sort)}.`); else if (quoi === 'echanger') dire('Ils échangent leurs places.'); else if (quoi === 'formation') dire('Nouvelle formation : ' + r.f + '.');
+  banc();
+}
+function agirDuel(a) { const d = direct; if (d.finVu || d.m.fin) return; d.duel.agir(a); if (d.t2d.occupe || d.file.length) dire('C’est noté, à la fin de l’action.'); }
+function avancerDuel(dt) {
+  const d = direct, T = d.t2d, X = d.duel, H = $('#el-horloge'); if (H && !d.finVu) { const t = X.montre(); if (H.textContent !== t) H.textContent = t; }
+  if (T.occupe) { T.avancer(dt); if (d.sale) majDirect(); return; }
+  if (d.file.length) { const e = d.file.shift(); if (['but', 'occasion'].includes(e.type) && d.mode !== 'texte' && !X.vieux(e.min)) T.jouer(e, x => reveler(x)); else reveler(e); if (d.sale) majDirect(); return; }
+  if (d.sale) { photoStats(); majDirect(); }
+  if (d.m.fin) { d.finVu = true; d.vue = 'apercu'; if (parole) { parole = null; fen.close(); } photoStats(); return majDirect(); }
+  d.acc += dt; if (!X.pause() && X.maintenant() > 0) T.avancer(dt);
+  if (d.acc < .2 && !X.vieux(d.m.minute + 1)) return; const l = X.pas(); if (!l) return;
+  d.acc = 0; d.file.push(...l); T.possession(d.m.possession); if (!l.some(e => e.type === 'but')) photoStats(); majDirect();
+}
 function image2d(t) {
   const d = direct; if (!d) return; d.image = requestAnimationFrame(image2d); const dt = Math.min(.06, (t - d.avant) / 1000); d.avant = t; if (!d.t2d) return;
-  if (!d.pause && !d.finVu) avancerDirect(dt * TEMPO[d.vitesse]);
+  if (!d.pause && !d.finVu) d.duel ? avancerDuel(dt) : avancerDirect(dt * TEMPO[d.vitesse]);
   if (d.mode !== 'texte') d.t2d.dessiner();
 }
 function reveler(e) { const d = direct; d.vus.push(e); if (e.type === 'but') d.score[e.cote === 'dom' ? 0 : 1]++; if (['changement', 'rouge'].includes(e.type)) d.t2d.placer(equipes2d(d.m)); d.sale = true; }
@@ -759,7 +782,7 @@ const anneauStat = (n, a, b, c, f = x => x) => { const p = a + b ? a / (a + b) *
 function couleursMatch(m) { const a = M.club(m.dom.club).couleurs, b = M.club(m.ext.club).couleurs, rgb = c => [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16)), d = (x, y) => rgb(x).reduce((t, v, i) => t + Math.abs(v - rgb(y)[i]), 0), v = c => clarte(c) < 45 ? '#5d6b80' : c, x = v(a[0]); return [x, [b[0], b[1], '#e8eef7', '#19c795'].map(v).find(c => d(c, x) > 150)]; }
 function majDirect() {
   const d = direct, m = d.m; d.sale = false; if (!$('#score')) return; $('#score').textContent = d.score.join(' - ');
-  $('#temps').textContent = d.finVu ? (m.tab ? 'Tirs au but ' + m.tab.join(' - ') : 'Terminé') : d.pause && m.minute === 45 ? 'Mi-temps' : (m.minute || 1) + "'";
+  $('#temps').textContent = d.finVu ? (m.tab ? 'Tirs au but ' + m.tab.join(' - ') : 'Terminé') : (d.pause || d.duel?.pause()) && m.minute === 45 ? 'Mi-temps' : (m.minute || 1) + "'";
   $('.jour').dataset.vue = d.vue; for (const b of document.querySelectorAll('.outils button')) b.setAttribute('aria-pressed', b.dataset.vue === d.vue);
   const s = d.stats, c = d.couleurs ??= couleursMatch(m), v2 = n => n.toFixed(2).replace('.', ',');
   if (s && d.vue === 'stats') { const v = (n, a, b, f = x => x) => `<div class="stat"><b>${f(a)}</b><span>${n}</span><b>${f(b)}</b><div class="duelbarre" style="background:${c[1]}"><i style="width:${a + b ? a / (a + b) * 100 : 50}%;background:${c[0]}"></i></div></div>`; $('#stats').innerHTML = `<h2>Statistiques</h2>` + v('Possession', s.pos, 100 - s.pos, n => n + ' %') + v('Tirs', s.dom.tirs, s.ext.tirs) + v('Tirs cadrés', s.dom.cadres, s.ext.cadres) + v('Buts attendus', s.dom.xg, s.ext.xg, v2) + v('Corners', s.dom.corners, s.ext.corners) + v('Fautes', s.dom.fautes, s.ext.fautes) + v('Cartons jaunes', s.dom.jaunes, s.ext.jaunes) + v('Cartons rouges', s.dom.exclus, s.ext.exclus); }
@@ -774,20 +797,20 @@ function majDirect() {
   if (d.vue === 'scores') { const min = d.finVu ? 200 : m.minute, sc = d.autres.map(a => [0, 1].map(i => a.buts.filter(b => b[1] === i && b[0] <= min).length)); $('#ailleurs').innerHTML = `<h2>Autres scores</h2>${d.autres.map((a, i) => `<div class="${a.buts.some(b => b[0] <= min && b[0] > min - 4) ? 'chaud' : ''}"><span>${nomClub(a.clubs[0])}</span><b>${sc[i].join(' - ')}</b><span>${nomClub(a.clubs[1])}</span></div>`).join('') || '<p class="doux">Pas d’autre match de cette compétition en ce moment.</p>'}`; }
   const der = d.vus[d.vus.length - 1]; $('#derniere').innerHTML = der ? `<b>${der.min}'</b> ${phrase(der)}` : coupEnvoi(m); $('#derniere').className = der?.type || '';
   const e = [d.finVu, d.pause, d.vitesse, d.mode, d.vue].join(); if ($('#commandes').dataset.e !== e) { $('#commandes').dataset.e = e; $('.ecran').classList.toggle('sansimage', d.mode === 'texte');
-    $('#tetecmd').innerHTML = d.finVu ? '<button class="fort" data-fini>Continuer</button>' : `<button class="fort" data-pause aria-label="${d.pause ? 'Reprendre' : 'Pause'}">${icone(d.pause ? 'lecture' : 'pause')}<span>${d.pause ? 'Reprendre' : 'Pause'}</span></button>`;
-    $('#commandes').innerHTML = d.finVu ? '' : `<div class="choix" role="group" aria-label="Vitesse">${[1, 2, 3].map(v => `<button data-vitesse="${v}" aria-pressed="${d.vitesse === v}">x${TEMPO[v]}</button>`).join('')}</div><div class="choix" role="group" aria-label="Affichage">${[['forts', 'Temps forts'], ['entier', 'Match entier'], ['texte', 'Texte seul']].map(([k, n]) => `<button data-mode="${k}" aria-pressed="${d.mode === k}">${n}</button>`).join('')}</div><button data-boutfin>Aller à la fin</button>`;
+    $('#tetecmd').innerHTML = d.finVu ? '<button class="fort" data-fini>Continuer</button>' : d.duel ? `<b id="el-horloge" role="timer" aria-label="Temps restant">${d.duel.montre()}</b>` : `<button class="fort" data-pause aria-label="${d.pause ? 'Reprendre' : 'Pause'}">${icone(d.pause ? 'lecture' : 'pause')}<span>${d.pause ? 'Reprendre' : 'Pause'}</span></button>`;
+    $('#commandes').innerHTML = d.finVu ? '' : d.duel ? `<div class="choix" role="group" aria-label="Affichage">${[['entier', 'Match en 2D'], ['texte', 'Texte seul']].map(([k, n]) => `<button data-mode="${k}" aria-pressed="${d.mode === k}">${n}</button>`).join('')}</div>` : `<div class="choix" role="group" aria-label="Vitesse">${[1, 2, 3].map(v => `<button data-vitesse="${v}" aria-pressed="${d.vitesse === v}">x${TEMPO[v]}</button>`).join('')}</div><div class="choix" role="group" aria-label="Affichage">${[['forts', 'Temps forts'], ['entier', 'Match entier'], ['texte', 'Texte seul']].map(([k, n]) => `<button data-mode="${k}" aria-pressed="${d.mode === k}">${n}</button>`).join('')}</div><button data-boutfin>Aller à la fin</button>`;
     banc(); }
 }
 // Changements pendant le match : on touche le joueur qui sort et celui qui entre, dans l'ordre qu'on veut, ou on glisse une carte sur l'autre.
 function banc() {
-  const m = direct.m, z = $('#banc'), haut = z.querySelector('.defilant')?.scrollTop; if (direct.vue !== 'tactique') { z.innerHTML = ''; return; } if (direct.duel) { z.innerHTML = panneau('Match entre joueurs', '<p>Les deux adjoints font les changements, pour que vous voyiez le même match.</p>'); return; }
-  const nation = direct.x.selection; z.innerHTML = ['dom', 'ext'].filter(c => nation ? m[c].club === Sel.id(nation) : EL?.actif() ? !direct.duel && m[c].club === monClub() : mienne(m[c].club)).map(cote => {
+  const m = direct.m, z = $('#banc'), haut = z.querySelector('.defilant')?.scrollTop; if (direct.vue !== 'tactique') { z.innerHTML = ''; return; }
+  const nation = direct.x.selection; z.innerHTML = ['dom', 'ext'].filter(c => nation ? m[c].club === Sel.id(nation) : EL?.actif() ? m[c].club === monClub() : mienne(m[c].club)).map(cote => {
     const c = m[cote], D = Moteur.DISPOSITIONS[c.formation], ps = Moteur.postes(c.formation), par = new Map(M.effectif(etat, c.club).map(j => [j.id, j])), rempl = M.groupe(etat, c.club).filter(j => !c.onze.includes(j.id) && !c.sortis.includes(j.id) && !c.exclus.includes(j.id) && !M.blesse(etat, j.id)), so = direct['sort' + cote], en = direct['entre' + cote], js = so && par.get(so), je = en && par.get(en), pp = so && ps[c.onze.indexOf(so)], reste = 5 - c.entres.length, onglet = direct.onglet || 'joueurs';
     rempl.sort((a, b) => pp ? M.valeur(etat, b, pp) - M.valeur(etat, a, pp) : b.note - a.note);
     const O = {
-      joueurs: () => `<div class="consigne"><b>${js ? h(js.nom) + ' sort' : je ? h(je.nom) + ' entre' : `${reste} changement${reste > 1 ? 's' : ''} possible${reste > 1 ? 's' : ''}`}</b><span class="petit">${js ? reste ? 'Touche celui qui entre, ou un autre joueur du terrain pour échanger leurs places.' : 'Touche un autre joueur du terrain pour échanger leurs places.' : je ? 'Touche sur le terrain le joueur qui sort.' : reste ? 'Touche un joueur du terrain puis son remplaçant, ou fais glisser une carte sur l’autre.' : 'Tu peux encore échanger deux joueurs du terrain.'}</span></div><div class="cjs">${rempl.map(j => carteJ(j, `data-entrer="${h(j.id)}" data-cote="${cote}" ${reste ? '' : 'disabled'}`, { ...(pp ? { p: pp } : {}), id: j.id, cls: j.id === en ? 'choisi' : '' })).join('')}</div>`,
+      joueurs: () => `${direct.duel ? `<div class="ligne-q"><b>Mon adjoint fait les changements</b><div class="choix" role="group" aria-label="Mon adjoint fait les changements"><button data-adjointduel="1" aria-pressed="${direct.duel.adjoint[cote]}">Oui</button><button data-adjointduel="0" aria-pressed="${!direct.duel.adjoint[cote]}">Non</button></div></div>` : ''}<div class="consigne"><b>${js ? h(js.nom) + ' sort' : je ? h(je.nom) + ' entre' : `${reste} changement${reste > 1 ? 's' : ''} possible${reste > 1 ? 's' : ''}`}</b><span class="petit">${js ? reste ? 'Touche celui qui entre, ou un autre joueur du terrain pour échanger leurs places.' : 'Touche un autre joueur du terrain pour échanger leurs places.' : je ? 'Touche sur le terrain le joueur qui sort.' : reste ? 'Touche un joueur du terrain puis son remplaçant, ou fais glisser une carte sur l’autre.' : 'Tu peux encore échanger deux joueurs du terrain.'}</span></div><div class="cjs">${rempl.map(j => carteJ(j, `data-entrer="${h(j.id)}" data-cote="${cote}" ${reste ? '' : 'disabled'}`, { ...(pp ? { p: pp } : {}), id: j.id, cls: j.id === en ? 'choisi' : '' })).join('')}</div>`,
       plan: () => `<label>Formation<select data-formdirect="${cote}">${options(Object.keys(FORMATIONS).map(f => [f, f]), c.formation)}</select></label><label>Style<select data-tactique="${cote}">${options(Object.entries(TACTIQUES).map(([k, t]) => [k, t.nom]), c.tactique)}</select></label>${Object.values(reglettes(c.consignes, `data-cote="${cote}" data-consignedirect`)).flat().join('')}`,
-      discours: () => m.minute === 45 && direct.pause && !direct.dit['mi' + cote] ? `<p>C’est la mi-temps. Les joueurs t’écoutent.</p><button class="fort" data-parlermi="${cote}">Parler au vestiaire</button>` : direct.dit[periode(m) + cote] ? `<p>${h(direct.dit[periode(m) + cote])}</p><p class="petit doux">Tu pourras les encourager de nouveau à la période suivante.</p>` : `<p class="petit doux">Une fois par période, depuis le bord du terrain.</p><div class="phrases">${Ves.preparerCauserie(etat, m, cote, 'cri').choix.map(x => `<button data-ton="${x.ton}" data-cote="${cote}" class="${classeTon(x.sens)}"><b>${h(x.t)}</b><small>${x.nom}</small></button>`).join('')}</div>`,
+      discours: () => m.minute === 45 && (direct.pause || direct.duel?.pause()) && !direct.dit['mi' + cote] ? `<p>C’est la mi-temps. Les joueurs t’écoutent.</p><button class="fort" data-parlermi="${cote}">Parler au vestiaire</button>` : direct.dit[periode(m) + cote] ? `<p>${h(direct.dit[periode(m) + cote])}</p><p class="petit doux">Tu pourras les encourager de nouveau à la période suivante.</p>` : `<p class="petit doux">Une fois par période, depuis le bord du terrain.</p><div class="phrases">${Ves.preparerCauserie(etat, m, cote, 'cri').choix.map(x => `<button data-ton="${x.ton}" data-cote="${cote}" class="${classeTon(x.sens)}"><b>${h(x.t)}</b><small>${x.nom}</small></button>`).join('')}</div>`,
     };
     return `<div class="compo"><div><div class="terrain3">${LIGNES}${D.map(([x, y, s], i) => { const j = par.get(c.onze[i]); return j ? carteJ(j, `data-sortir="${h(j.id)}" data-cote="${cote}" ${direct.finVu ? 'disabled' : ''}`, { id: j.id, p: ps[i], sigle: s, cls: j.id === so ? 'choisi' : c.jaunes.includes(j.id) ? 'averti' : '', style: placeSur(x, y) }) : ''; }).join('')}</div></div><div class="cotedroit">
     ${direct.finVu ? panneau('Changements', '<p class="doux">Le match est terminé.</p>') : `<div class="onglets">${[['joueurs', 'Joueurs'], ['plan', 'Tactique'], ...(nation || direct.x.amical ? [] : [['discours', 'Parler']])].map(([k, n]) => `<button data-ongletdirect="${k}" ${k === onglet ? 'aria-current="true"' : ''}>${n}</button>`).join('')}</div><div class="panneau defilant">${O[onglet]()}</div>`}</div></div>`; }).join('');
@@ -816,7 +839,7 @@ function dessinerParole() {
 }
 // À la pause, on reste sur l'aperçu tant que tu n'as pas demandé la reprise.
 function reprise(v) { if (v === 'suite') { direct.pause = false; direct.vue = 'match'; } if (v === 'banc') direct.vue = 'tactique'; majDirect(); banc(); }
-function direAuVestiaire(ton, adjoint) { const { m, moment, file } = parole, r = Ves.parler(etat, m, file[0], moment, ton, adjoint); parole.r = r; if (direct) direct.dit[moment + file[0]] = 1; raconter(m, r); dessinerParole(); }
+function direAuVestiaire(ton, adjoint) { if (direct?.duel) { direct.dit['mi' + parole.file[0]] = 1; agirDuel({ a: 'mi', ton, par: adjoint ? 1 : 0 }); return suiteParole('suite'); } const { m, moment, file } = parole, r = Ves.parler(etat, m, file[0], moment, ton, adjoint); parole.r = r; if (direct) direct.dit[moment + file[0]] = 1; raconter(m, r); dessinerParole(); }
 function suiteParole(v = 'passe') { const p = parole; p.file.shift(); p.p = p.r = null; if (p.file.length) return dessinerParole(); parole = null; fen.close(); p.fin(v); }
 fen.addEventListener('cancel', ev => { if (parole || conf) { ev.preventDefault(); parole ? suiteParole() : fermerConf(); } else if (etat?.entraineurs.some(e => e.renvoi) && $('[data-grace]', fen)) ev.preventDefault(); });
 fen.addEventListener('close', () => renvois());
@@ -825,11 +848,12 @@ function menerAuBout(m) {
   const dit = k => { for (const c of cotesHumains(m)) if (Ves.mode(etat, m[c].club) !== 'non' && !direct?.dit[k + c]) Ves.parler(etat, m, c, k, '', true); }; if (m.minute < 45) { while (!m.fin && m.minute < 45) M.minute(etat, m); Ves.mitemps(etat, m); dit('mi'); } M.jouerVite(etat, m); return dit;
 }
 function changerDirect(cote, sort, entre) {
+  if (direct.duel) { agirDuel({ a: 'remplacer', sort, entre }); direct['sort' + cote] = direct['entre' + cote] = null; return banc(); }
   const m = direct.m; direct['sort' + cote] = direct['entre' + cote] = null;
   if (M.remplacer(etat, m, cote, sort, entre)) { const e = m.evenements[m.evenements.length - 1]; reveler(e); majDirect(); dire(`${M.joueur(etat, entre).nom} remplace ${M.joueur(etat, sort).nom}.`); } else dire('Ce changement n’est pas possible.');
   banc();
 }
-function echangerDirect(cote, a, b) { direct['sort' + cote] = direct['entre' + cote] = null; if (M.echanger(etat, direct.m, cote, a, b)) { direct.t2d.placer(equipes2d(direct.m)); dire('Ils échangent leurs places.'); } else dire('Le gardien ne peut pas changer de place.'); banc(); }
+function echangerDirect(cote, a, b) { if (direct.duel) { agirDuel({ a: 'echanger', x: a, y: b }); direct['sort' + cote] = direct['entre' + cote] = null; return banc(); } direct['sort' + cote] = direct['entre' + cote] = null; if (M.echanger(etat, direct.m, cote, a, b)) { direct.t2d.placer(equipes2d(direct.m)); dire('Ils échangent leurs places.'); } else dire('Le gardien ne peut pas changer de place.'); banc(); }
 function finDirect(m, x) { const p = Prm.promise(etat, monClub()); M.terminer(etat, x, m); if (p && monG().pderniere?.r > 0) dire(`Prime de victoire payée : ${eurN(p.k)}.`); if (direct) cancelAnimationFrame(direct.image); direct = null; suite(); }
 
 /* ----- Effectif ----- */
@@ -1682,17 +1706,20 @@ document.addEventListener('click', async ev => {
     if (d.vue) { direct.vue = d.vue; if (d.vue === 'tactique' && !direct.finVu && !direct.duel) direct.pause = true; majDirect(); }
     if ('pause' in d) { direct.pause = !direct.pause; if (!direct.pause) direct.vue = 'match'; majDirect(); }
     if (d.vitesse) { direct.vitesse = +d.vitesse; majDirect(); }
-    if (d.mode) { direct.mode = d.mode; poser('mode2d', d.mode); majDirect(); }
+    if (d.mode) { direct.mode = d.mode; if (!direct.duel) poser('mode2d', d.mode); majDirect(); }
     if ('boutfin' in d) { menerAuBout(m); direct.t2d.scene = direct.t2d.fete = null; direct.file = []; direct.vus = [...direct.vus.filter(e => e.type === 'texte'), ...m.evenements].sort((a, b) => a.min - b.min); direct.score = [m.dom.buts, m.ext.buts]; direct.pause = false; direct.finVu = true; direct.vue = 'apercu'; photoStats(); majDirect(); }
     if ('fini' in d && direct.x.selection) return finSelection(m, direct.x);
     if ('fini' in d && direct.x.amical) return finAmical(m, direct.x);
     if ('fini' in d && direct.duel) return causeries(m, 'apres', () => { M.terminer(etat, direct.x, m); cancelAnimationFrame(direct.image); direct = null; aller('accueil', true); dessiner(); EL.finDuel(); });
     if ('fini' in d) return causeries(m, 'apres', () => confsApres(m, () => finDirect(m, direct.x)));
-    if (d.parlermi) { parole = { m, moment: 'mi', file: [d.parlermi], fin: reprise }; return dessinerParole(); }
+    if (d.parlermi) { parole = { m, moment: 'mi', file: [d.parlermi], fin: direct.duel ? v => { direct.vue = v === 'banc' ? 'tactique' : 'apercu'; majDirect(); banc(); } : reprise }; return dessinerParole(); }
     if (d.ongletdirect) { direct.onglet = d.ongletdirect; banc(); }
     if (d.sortir) { const k = 'sort' + d.cote, a = direct[k], e = direct['entre' + d.cote]; if (e) return changerDirect(d.cote, d.sortir, e); if (a && a !== d.sortir) return echangerDirect(d.cote, a, d.sortir); direct[k] = a ? null : d.sortir; if (!a) direct.onglet = 'joueurs'; banc(); }
     if (d.entrer) { const so = direct['sort' + d.cote], k = 'entre' + d.cote; if (so) return changerDirect(d.cote, so, d.entrer); direct[k] = direct[k] === d.entrer ? null : d.entrer; banc(); }
+    if (d.ton && direct.duel) { direct.dit[periode(m) + d.cote] = 'Ton message part vers les joueurs.'; agirDuel({ a: 'cri', ton: d.ton }); return banc(); }
     if (d.ton) { const r = Ves.parler(etat, m, d.cote, 'cri', d.ton), t = `« ${r.phrase} » ${r.texte}`; direct.dit[periode(m) + d.cote] = t; reveler({ min: m.minute, type: 'texte', texte: t }); majDirect(); banc(); dire(r.effets[0][1]); }
+    if (d.consignedirect && direct.duel) return agirDuel({ a: 'consigne', k: d.consignedirect, v: +d.v });
+    if (d.adjointduel) { agirDuel({ a: 'adjoint', v: +d.adjointduel }); return; }
     if (d.consignedirect) { M.changerConsigne(etat, m, d.cote, d.consignedirect, +d.v); banc(); }
     return;
   }
@@ -1738,6 +1765,7 @@ document.addEventListener('click', async ev => {
 document.addEventListener('change', ev => {
   const t = ev.target;
   if (!etat) { if (t.id === 'champ') { brouillon.champ = t.value; accueil(); } return; }
+  if (direct?.duel) { if (t.dataset.formdirect) agirDuel({ a: 'formation', f: t.value }); if (t.dataset.tactique) agirDuel({ a: 'tactique', v: t.value }); return; }
   if (direct) { const c = t.dataset.formdirect; if (c) { M.changerFormation(etat, direct.m, c, t.value); direct['sort' + c] = null; direct.t2d.placer(equipes2d(direct.m)); banc(); dire('Nouvelle formation : ' + t.value + '.'); } if (t.dataset.tactique) M.changerTactique(etat, direct.m, t.dataset.tactique, t.value); return; }
   const g = monG(), d = t.dataset;
   if ('futur' in d) { (vue.futurs ||= {})[t.id.slice(5)] = t.value; if (EL?.actif()) EL.choix(t.value); return redessiner(); }
@@ -1801,8 +1829,8 @@ const fond = () => { lire('fond') ? document.documentElement.dataset.fond = 'cla
 fond();
 const active = lire('active'), json = active && lire('partie-' + active);
 // Ce que la carrière en ligne utilise de cet écran.
-EL = globalThis.EnLigne?.brancher({ M, K, h, app, fen, LIGUES, lire, poser, dire, icone, maillot, montrer, dessiner, caleFond, monClub, etat: () => etat, futur: () => futurDe(moi),
-  occupe: () => !!(direct || gala || parole || conf || course || fen.open && !$('.el-f', fen)), enMatch: () => !!(direct || parole || conf), duel: () => { if (fen.open) fen.close(); lancerDirect(true); },
+EL = globalThis.EnLigne?.brancher({ M, K, h, app, fen, LIGUES, lire, poser, dire, icone, maillot, montrer, dessiner, caleFond, monClub, Ves, duelEnCours: () => direct?.duel, etat: () => etat, futur: () => futurDe(moi),
+  occupe: () => !!(direct || gala || parole || conf || course || fen.open && !$('.el-f', fen)), enMatch: () => !!(direct || parole || conf), duel: (x, canal) => { if (fen.open) fen.close(); lancerDirect(canal); },
   aller: p => { aller(p); dessiner(); }, accueil: () => { poser('active', null); accueil(); }, fermer: () => { if (fen.open) fen.close(); if (direct) cancelAnimationFrame(direct.image); direct = null; etat = null; emplacement = null; },
   quitterMatch: () => { if (direct) cancelAnimationFrame(direct.image); direct = parole = conf = null; if (fen.open) fen.close(); },
   remplacer: (e, i, neuf) => { etat = e; emplacement = null; moi = i; if (neuf) { vue.comp = vue.club = vue.journee = vue.tour = vue.futurs = null; passe.length = 0; const r = etat.resultats; derniers = r ? { titre: 'Résultats du ' + dateLe(r.j, { day: 'numeric', month: 'long' }), blocs: r.blocs.slice().sort((a, b) => b.l.some(m => m.includes(monClub())) - a.l.some(m => m.includes(monClub()))) } : null; } else redessiner(); },

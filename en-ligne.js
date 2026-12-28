@@ -2,7 +2,8 @@
    La partie est la même que hors ligne (plusieurs entraîneurs dans etat.entraineurs), gardée sur un serveur.
    - Chacun modifie sa copie ; envoyer() la dépose. Si quelqu'un a écrit entre-temps, fusion() réunit les deux.
    - Le calendrier n'avance que quand tous les joueurs indispensables sont prêts : le serveur le vérifie. L'appareil du dernier prêt calcule la suite (avancer).
-   - Deux joueurs l'un contre l'autre : le match part quand les deux l'ont demandé, et se déroule à l'identique sur les deux appareils (hasard fixé par la date).
+   - Deux joueurs l'un contre l'autre : le match part quand les deux l'ont demandé, et dure cinq minutes et se déroule à l'identique sur les deux appareils :
+     même hasard, même horloge (celle du serveur), et chaque changement est daté par le serveur puis rejoué des deux côtés (table).
    Adresse du serveur : donnees/en-ligne.js. Sans ce fichier, rien ne change dans le jeu. */
 (function (racine) {
 'use strict';
@@ -80,6 +81,56 @@ function client({ url, cle }) {
   };
 }
 
+/* ---------- Match entre deux joueurs, en direct ---------- */
+// Cinq minutes en tout : deux mi-temps de 2 min 10 et une pause de 40 s. Une prolongation s'ajoute au même rythme.
+const MI = 130000, PAUSE = 40000, quand = k => k * MI / 45 + (k > 45 ? PAUSE : 0);
+/* Les deux appareils font avancer la même table. log : actions datées par le serveur, dans l'ordre ; t : heure du match jusqu'où log est complet.
+   La minute k se joue à quand(k), après toutes les actions datées avant elle. Rien d'autre ne doit toucher au match.
+   voir(quoi, cote, detail) prévient l'écran. */
+function table(M, Ves, etat, m, voir = () => {}, rythme = 1) {
+  const D = { t: -1e9, log: [], i: 0, adjoint: { dom: true, ext: true }, dit: {} }, cotes = ['dom', 'ext'], heure = k => quand(k) / rythme;
+  const periode = () => m.minute <= 45 ? 'p1' : m.minute <= 90 ? 'p2' : 'p3', entier = (v, n) => Number.isInteger(v) && v >= 0 && v < n;
+  const dernier = n => m.evenements.slice(n);
+  function agir(a) {
+    const cote = cotes.find(c => m[c].club === a.c), c = m[cote], n = m.evenements.length; if (!cote || m.fin) return [];
+    let fait = false;
+    if (a.a === 'adjoint') { D.adjoint[cote] = !!a.v; fait = true; }
+    else if (a.a === 'cri' || a.a === 'mi') {
+      const k = (a.a === 'mi' ? 'mi' : periode()) + cote; if (D.dit[k] || a.a === 'mi' && m.minute !== 45 || m.minute < 1) return [];
+      const r = Ves.parler(etat, m, cote, a.a, String(a.ton || ''), !!a.par); if (!r) return []; D.dit[k] = 1; voir(a.a, cote, r); return [];
+    } else {
+      if (a.a === 'remplacer') fait = M.remplacer(etat, m, cote, a.sort, a.entre);
+      else if (a.a === 'echanger') fait = M.echanger(etat, m, cote, a.x, a.y);
+      else if (a.a === 'formation') fait = Object.hasOwn(racine.Moteur.FORMATIONS, a.f) && M.changerFormation(etat, m, cote, a.f);
+      else if (a.a === 'tactique') { fait = Object.hasOwn(racine.Moteur.TACTIQUES, a.v) && c.tactique !== a.v; if (fait) M.changerTactique(etat, m, cote, a.v); }
+      else if (a.a === 'consigne') { const q = Object.hasOwn(racine.Moteur.CONSIGNES, a.k) && racine.Moteur.CONSIGNES[a.k]; fait = !!q && entier(a.v, q.choix.length); if (fait) M.changerConsigne(etat, m, cote, a.k, a.v); }
+      if (fait) D.adjoint[cote] = false; // il prend la main : son adjoint ne change plus rien
+    }
+    voir(a.a, cote, fait ? a : null); return dernier(n);
+  }
+  // L'adjoint fait entrer un joueur frais tant que l'entraîneur n'a rien changé lui-même.
+  function adjoint(cote) {
+    const c = m[cote], g = q => racine.Moteur.fixe(m.graine + cote + m.minute + q); if (!D.adjoint[cote] || g('oui') > .8) return;
+    const ps = racine.Moteur.postes(c.formation), l = c.onze.map((id, i) => ({ id, i })).filter(x => x.i && x.id && !c.entres.includes(x.id) && (ps[x.i] !== 'D' || g('d' + x.i) > .6)).sort((a, b) => M.forme(etat, a.id) - M.forme(etat, b.id) || a.i - b.i)[0]; if (!l) return;
+    const b = M.groupe(etat, c.club).filter(j => j.poste === ps[l.i] && !c.onze.includes(j.id) && !c.sortis.includes(j.id) && !c.exclus.includes(j.id) && !M.blesse(etat, j.id)).sort((a, z) => z.note - a.note || (a.id < z.id ? -1 : 1))[0];
+    if (b) M.remplacer(etat, m, cote, l.id, b.id);
+  }
+  return Object.assign(D, {
+    heure, pause: () => m.minute === 45 && !m.fin && !D.reprise,
+    // Un pas : une action ou une minute. Rend les événements à montrer, ou rien s'il faut attendre.
+    pas() {
+      if (m.fin) return null; const k = m.minute + 1, T = heure(k), a = D.log[D.i];
+      if (a && a.t < T) { D.i++; return agir(a); }
+      if (D.t < T) return null;
+      if (k === 46 && !D.reprise) { D.reprise = true; for (const c of cotes) if (!D.dit['mi' + c] && Ves.mode(etat, m[c].club) !== 'non') { D.dit['mi' + c] = 1; voir('mi', c, Ves.parler(etat, m, c, 'mi', '', true)); } voir('reprise'); }
+      const n = m.evenements.length; M.minute(etat, m);
+      if (m.minute === 45) { Ves.mitemps(etat, m); voir('pause'); }
+      if (!m.fin && [58, 67, 75, 82].includes(m.minute)) for (const c of cotes) adjoint(c);
+      return dernier(n);
+    },
+  });
+}
+
 /* ---------- Dans le jeu ---------- */
 // E : ce que interface.js prête (voir la fin de ce fichier-là).
 function brancher(E) {
@@ -141,7 +192,7 @@ function brancher(E) {
         if (!s.lance) { if (r.lance) return entrer(); if (ecran === 'salon') dessinerSalon(); }
         else if ((r.u !== s.u || r.v !== s.v && Date.now() - vuLe > 45000 || retard) && (!E.occupe() || r.u !== s.u && E.enMatch())) await prendre();
         else montrerEtat();
-        if (S === s && s.lance) await essayerAvance();
+        if (S === s && s.lance) { lancerDuel(); await essayerAvance(); }
       }
     } catch (e) { if (S !== s) return; if (e.code === 'inconnu') { oublier(s.code); quitter(); dire('Tu n’es plus dans cette partie.'); return accueil(); } liaison(false); }
     if (S === s) minuteur = setTimeout(suivre, s.lance ? moiJ()?.pret || monDuel() ? 2500 : 6000 : 2500);
@@ -179,11 +230,32 @@ function brancher(E) {
   /* ----- Deux joueurs l'un contre l'autre ----- */
   const duelDe = x => { const j = x && x.ligne.slice(0, 2).map(k => S.joueurs.find(j => j.club === k)); return j && j[0] && j[1] && j.every(p => p.requis) ? j : null; };
   const monDuel = () => { if (!actif()) return null; const x = monMatch(), j = duelDe(x); if (!j) return null; const c = cleDuel(E.etat(), x), d = E.etat().duels?.[c] || {}; return { x, cle: c, d, autre: j.find(p => p.n !== S.n), moi: E.monClub() }; };
+  let partant = false;
   async function demanderDuel() { const D = monDuel(); if (!D) return; const e = E.etat(); ((e.duels ??= {})[D.cle] ??= {})[D.moi] = 1; E.dessiner(); try { await envoyer({ urgent: true }); lancerDuel(); suivre(); } catch (x) { dire(x.message); } }
-  function lancerDuel() {
-    const D = monDuel(); if (!D || E.occupe() || !D.x.ligne.slice(0, 2).every(k => D.d[k])) return;
+  async function lancerDuel() {
+    const D = monDuel(); if (!D || partant || S.fige || E.occupe() || !D.x.ligne.slice(0, 2).every(k => D.d[k])) return;
     if (JSON.stringify(E.etat()) !== S.base) return void envoyer().then(lancerDuel, () => {});
-    E.etat().graine = Math.floor(racine.Moteur.fixe(S.code + E.etat().saison + D.cle) * 2 ** 31); E.duel(D.x);
+    const s = S, base = s.base, cle = E.etat().saison + ':' + D.cle, demander = (depuis, action) => rpc('duel', { p_code: s.code, p_jeton: s.jeton, p_cle: cle, p_depuis: depuis, p_action: action || null });
+    partant = true; let r; try { r = await demander(0); } catch { return; } finally { partant = false; }
+    if (S !== s || s.fige || E.occupe() || s.base !== base || JSON.stringify(E.etat()) !== base || monDuel()?.cle !== D.cle) return;
+    E.etat().graine = Math.floor(racine.Moteur.fixe(s.code + E.etat().saison + D.cle) * 2 ** 31);
+    let T = null, recu = performance.now(), tic = null;
+    const noter = r => { for (const a of r.log) if (a.i >= T.log.length) T.log.push(a); if (r.t > T.t) { T.t = r.t; recu = performance.now(); } };
+    // L'écran du match appelle ces fonctions (voir interface.js).
+    E.duel(D.x, {
+      ouvrir(m, voir) {
+        T = table(M, E.Ves, E.etat(), m, voir, C.rythme || 1); noter(r); let dernier = performance.now();
+        const boucle = async () => { if (S !== s || E.duelEnCours() !== T || m.fin) return; if (!document.hidden) try { noter(await demander(T.log.length)); dernier = performance.now(); } catch {} tic = setTimeout(boucle, 1100 / Math.min(3, C.rythme || 1)); };
+        document.addEventListener('visibilitychange', () => { if (!document.hidden && E.duelEnCours() === T) { clearTimeout(tic); boucle(); } });
+        tic = setTimeout(boucle, 600);
+        T.maintenant = () => T.t + performance.now() - recu; T.coupe = () => performance.now() - dernier > 6000;
+        T.agir = async a => { try { noter(await demander(T.log.length, a)); return true; } catch (e) { dire(e.reseau ? 'Pas de connexion : refais ton changement dans un instant.' : e.message); return false; } };
+        // Un événement déjà loin derrière (page rouverte, veille) est écrit sans être rejoué.
+        T.vieux = min => T.t - T.heure(min) > 16000 / (C.rythme || 1);
+        T.montre = () => { const t = T.maintenant(), s = x => Math.max(0, Math.ceil(x / 1000)), k = s(T.heure(m.limite) - Math.max(0, t)); return T.coupe() ? 'Connexion…' : t < 0 ? `Début dans ${s(-t)} s` : T.pause() ? `Reprise dans ${s(T.heure(46) - t)} s` : `${Math.floor(k / 60)}:${String(k % 60).padStart(2, '0')}`; };
+        return T;
+      },
+    });
   }
   // Fin d'un duel : les deux appareils ont le même résultat. Le premier arrivé compte, l'autre le reprend tel quel.
   async function finDuel() {
@@ -258,7 +330,7 @@ function brancher(E) {
   // Le bouton de l'en-tête, à la place de « Continuer ».
   function bouton() { const [a, b] = texteBouton(), p = moiJ()?.pret; return `<button class="bouton-rond el-joueurs" data-el="joueurs" aria-label="Les joueurs de la partie">${icone('groupe')}<i>${S.joueurs.length}</i></button><button class="fort continuer ${p ? 'el-pret' : ''}" data-el="pret" aria-pressed="${!!p}"><b>${h(a)}</b><span>${h(b)}</span></button>`; }
   function montrerEtat() { if (!actif()) return; const b = document.querySelector('button.continuer[data-el="pret"]'); if (b) { const [x, y] = texteBouton(); b.children[0].textContent = x; b.children[1].textContent = y; b.setAttribute('aria-pressed', !!moiJ()?.pret); b.classList.toggle('el-pret', !!moiJ()?.pret); } const l = document.querySelector('#el-lignes'); if (l && !l.contains(document.activeElement)) l.innerHTML = lignes(); const d = document.querySelector('#el-duel'); if (d) d.outerHTML = blocDuel(); }
-  function blocDuel() { const D = monDuel(); if (!D) return ''; const pret = D.d[D.moi]; return `<div id="el-duel" class="el-duel"><p>${pret ? `On attend <b>${h(D.autre.nom)}</b>. Le match partira tout seul.` : `Tu joues contre <b>${h(D.autre.nom)}</b>.${D.d[D.autre.club] ? ' Il ne manque que toi.' : ''}`}</p>${pret ? '' : '<button class="fort" data-el="duel">Prêt pour le coup d’envoi</button>'}<p class="petit doux">Vous voyez le même match en même temps. Les adjoints font les changements : prépare ton équipe et ta tactique avant.</p></div>`; }
+  function blocDuel() { const D = monDuel(); if (!D) return ''; const pret = D.d[D.moi]; return `<div id="el-duel" class="el-duel"><p>${pret ? `On attend <b>${h(D.autre.nom)}</b>. Le match partira tout seul.` : `Tu joues contre <b>${h(D.autre.nom)}</b>.${D.d[D.autre.club] ? ' Il ne manque que toi.' : ''}`}</p>${pret ? '' : '<button class="fort" data-el="duel">Prêt pour le coup d’envoi</button>'}<p class="petit doux">Le match dure cinq minutes, en direct pour vous deux. Pendant le jeu, tu fais tes changements et ta tactique, et tu parles à tes joueurs.</p></div>`; }
   const pageLigne = () => `<h2>Partie en ligne</h2><p>Enregistrée sur le serveur, code ${h(S.code)}. Tu peux fermer la page et revenir quand tu veux.</p><div class="rang"><button class="fort" data-el="joueurs">Voir les joueurs</button><button data-exporter>Exporter une copie</button><button data-accueil>Quitter vers l’accueil</button></div>`;
 
   /* ----- Boutons ----- */
@@ -298,5 +370,5 @@ function brancher(E) {
   return { actif, clic, sauver, bouton, invitation, quitter, blocDuel, pageLigne, finDuel, envoyer, enDuel: () => !!monDuel(), autres: x => E.etat().autresJ?.[x.competition] || [],
     vus, voir: cles => { const v = vus(); for (const k of cles) v[k] = 1; E.poser('en-ligne-vus-' + S.code, JSON.stringify(v)); }, choix, futur: () => E.etat().futurs?.[place()] };
 }
-racine.EnLigne = { fusion, avancer, accueillir, brancher, serrer, ouvrir };
+racine.EnLigne = { fusion, avancer, accueillir, brancher, serrer, ouvrir, table, quand };
 })(globalThis);
