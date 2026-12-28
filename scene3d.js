@@ -158,6 +158,7 @@ class Scene3D {
   taille(w, h) { const d = Math.min(this.leger ? 1 : 2, racine.devicePixelRatio || 1); if (this.w === w && this.h === h && this.dp === d) return; this.w = w; this.h = h; this.dp = d; this.r.setPixelRatio(d); this.r.setSize(w, h, false); this.cam.aspect = w / h; }
   // Appelée à chaque image du match. P : plan en cours ou rien.
   montrer(P, t, equipes) {
+    if (this.emprunt) return true; // la salle d'interview se sert de l'image
     const c = this.toile; if (!P || !this.pret) { if (!c.hidden) c.hidden = true; if (!P) this.plan = null; this.avant = 0; return false; }
     if (c.hidden) c.hidden = false; const w = c.clientWidth, h = c.clientHeight; if (!w || !h) return true; if (this.plan !== P) this.regler(P, equipes()); this.taille(w, h);
     // Appareil lent : ombres et finesse en moins.

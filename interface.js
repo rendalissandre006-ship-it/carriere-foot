@@ -668,14 +668,26 @@ function confsApres(m, fin) {
   const suivante = () => { const p = file.shift(); if (p) ouvrirConf(p, suivante); else fin?.(); }; suivante();
 }
 
+/* Interview obligatoire après chaque match regardé : chaque entraîneur du jeu écrit sa réponse et la dit, puis celui d'en face parle. */
+Interview.scene = () => image3d(); Interview.club = id => M.club(id);
+const infosMatch = (m, c) => { const a = m[c], b = m[c === 'dom' ? 'ext' : 'dom'], r = Math.sign(a.buts - b.buts) || (m.tab ? Math.sign(m.tab[0] - m.tab[1]) * (c === 'dom' ? 1 : -1) : 0), k = M.club(b.club); return { club: a.club, resultat: { r, score: `${a.buts} - ${b.buts}`, adv: Sel.code(b.club) ? Sel.le(Sel.code(b.club)) : Med.nomme(b.club) || k.nom }, cle: [etat.saison, etat.jour].join() }; };
+function interviews(m, fin, cotes = cotesHumains(m)) {
+  const jeu = direct, file = cotes.slice(), infos = c => infosMatch(m, c);
+  const suivant = () => {
+    if (direct !== jeu) return; const c = file.shift(); if (!c) { const b = cotes[0] === 'dom' ? 'ext' : 'dom'; if (!cotes.length || cotes.length > 1) return fin(); const o = infos(b), k = M.club(o.club); return Interview.jouer({ ...o, nom: 'L’entraîneur adverse', autre: 1, texte: Interview.adverse(o, [etat.saison, etat.jour, o.club].join('|')) }, () => { if (direct === jeu) fin(); }); }
+    const o = { ...infos(c), nom: (etat.entraineurs.find(e => e.club === m[c].club) || coach()).nom }; Interview.ecrire(o, texte => { if (direct !== jeu) return; if (!direct.x.amical && !direct.x.selection) Med.interview?.(etat, m[c].club, texte, o.resultat); Interview.jouer({ ...o, texte }, suivant); });
+  }; suivant();
+}
+
 /* ----- Match en direct ----- */
 const OCCASIONS = { '': ['frappe juste à côté', 'voit son tir repoussé par le gardien', 'trouve le poteau', 'tire au-dessus'], pen: ['manque son penalty, juste à côté', 'voit son penalty arrêté par le gardien', 'tire son penalty sur le poteau', 'tire son penalty au-dessus'], cf: ['tire son coup franc juste à côté', 'voit son coup franc repoussé par le gardien', 'trouve le poteau sur coup franc', 'tire son coup franc au-dessus'] };
 /* Actions en 3D : une seule image 3D pour tout le jeu, préparée au premier match. Le bouton « 3D » les montre ou les cache. */
 let trois = null; const veut3d = () => { const v = lire('actions3d'); return v ? v === '1' : !immobile(); };
+const image3d = () => { if (!trois) { trois = new Scene3D(); trois.toile.addEventListener('click', () => direct?.t2d?.passer3d()); } return trois; };
 function mettre3d() {
   const d = direct; if (!d?.t2d) return; const T = d.t2d; T.genre = e => M.actionDe(etat, d.m, e).g; T.metres = e => { const x = M.actionDe(etat, d.m, e).d; return x && Math.min(x, 32); };
   if (!veut3d()) { T.trois = null; if (trois) trois.montrer(null); etiquette3d(); return; }
-  if (!trois) { trois = new Scene3D(); trois.toile.addEventListener('click', () => direct?.t2d?.passer3d()); } T.trois = trois; $('.ecran').insertBefore(trois.toile, $('#derniere')); trois.toile.hidden = true; if (!$('#titre3d')) trois.toile.insertAdjacentHTML('afterend', '<p id="titre3d" hidden></p>');
+  T.trois = image3d(); $('.ecran').insertBefore(trois.toile, $('#derniere')); trois.toile.hidden = true; if (!$('#titre3d')) trois.toile.insertAdjacentHTML('afterend', '<p id="titre3d" hidden></p>');
   // La préparation occupe l'appareil un court instant : elle attend la fin de l'affiche d'un derby.
   new Promise(r => setTimeout(r, !trois.r && d.m.derby && !d.m.minute ? 2000 : 0)).then(() => trois.preparer()).then(ok => { if (!ok && direct === d) { T.trois = null; if (!d.dit3d) { d.dit3d = 1; dire('Les actions en 3D ne marchent pas sur cet appareil. Elles restent vues du dessus.'); } } });
 }
@@ -830,7 +842,7 @@ function majDirect() {
   if (d.vue === 'scores') { const min = d.finVu ? 200 : m.minute, sc = d.autres.map(a => [0, 1].map(i => a.buts.filter(b => b[1] === i && b[0] <= min).length)); $('#ailleurs').innerHTML = `<h2>Autres scores</h2>${d.autres.map((a, i) => `<div class="${a.buts.some(b => b[0] <= min && b[0] > min - 4) ? 'chaud' : ''}"><span>${nomClub(a.clubs[0])}</span><b>${sc[i].join(' - ')}</b><span>${nomClub(a.clubs[1])}</span></div>`).join('') || '<p class="doux">Pas d’autre match de cette compétition en ce moment.</p>'}`; }
   const der = d.vus[d.vus.length - 1]; $('#derniere').innerHTML = der ? `<b>${der.min}'</b> ${phrase(der)}` : coupEnvoi(m); $('#derniere').className = der?.type || '';
   const e = [d.finVu, d.pause, d.vitesse, d.mode, d.vue, veut3d()].join(); if ($('#commandes').dataset.e !== e) { $('#commandes').dataset.e = e; $('.ecran').classList.toggle('sansimage', d.mode === 'texte');
-    $('#tetecmd').innerHTML = d.finVu ? d.duel && !d.duel.tension.issue ? '' : '<button class="fort" data-fini>Continuer</button>' : d.duel ? `<b id="el-horloge" role="timer" aria-label="Temps restant">${d.duel.montre()}</b>` : `<button class="fort" data-pause aria-label="${d.pause ? 'Reprendre' : 'Pause'}">${icone(d.pause ? 'lecture' : 'pause')}<span>${d.pause ? 'Reprendre' : 'Pause'}</span></button>`;
+    $('#tetecmd').innerHTML = d.finVu ? d.duel && !d.interviews ? '' : '<button class="fort" data-fini>Continuer</button>' : d.duel ? `<b id="el-horloge" role="timer" aria-label="Temps restant">${d.duel.montre()}</b>` : `<button class="fort" data-pause aria-label="${d.pause ? 'Reprendre' : 'Pause'}">${icone(d.pause ? 'lecture' : 'pause')}<span>${d.pause ? 'Reprendre' : 'Pause'}</span></button>`;
     $('#commandes').innerHTML = d.finVu ? '' : d.duel ? `<div class="choix" role="group" aria-label="Affichage">${[['entier', 'Match entier'], ['texte', 'Texte seul']].map(([k, n]) => `<button data-mode="${k}" aria-pressed="${d.mode === k}">${n}</button>`).join('')}</div>${bouton3d()}` : `<div class="choix" role="group" aria-label="Vitesse">${[1, 2, 3].map(v => `<button data-vitesse="${v}" aria-pressed="${d.vitesse === v}">x${TEMPO[v]}</button>`).join('')}</div><div class="choix" role="group" aria-label="Affichage">${[['forts', 'Temps forts'], ['entier', 'Match entier'], ['texte', 'Texte seul']].map(([k, n]) => `<button data-mode="${k}" aria-pressed="${d.mode === k}">${n}</button>`).join('')}</div>${bouton3d()}<button data-boutfin>Aller à la fin</button>`;
     banc(); }
 }
@@ -1649,7 +1661,7 @@ document.addEventListener('click', async ev => {
   if (d.plan) { const p = M.rapport.planConseille(etat, cid, d.plan); changerCompo(n => { n.tactique = p.tactique; n.consignes = { ...p.consignes }; }); return dire(`Plan de l’adjoint : ${TACTIQUES[p.tactique].nom.toLowerCase()}${Object.keys(p.consignes).length ? ', ' + Object.entries(p.consignes).map(([k, v]) => `${Moteur.CONSIGNES[k].nom.toLowerCase()} ${Moteur.CONSIGNES[k].choix[v][0].toLowerCase()}`).join(', ') : ''}.`); }
   if ('prendreonze' in d) { const o = M.meilleurOnze(etat, cid, M.composition(etat, cid).formation); changerCompo(n => { n.onze = o; }); return dire('Ton équipe suit l’avis de l’adjoint.'); }
   if (d.revenir) { vue.retour = d.revenir; return redessiner(); }
-  if ('partir' in d) return EL?.actif() ? dire('En ligne, les vacances ne marchent pas. Le créateur de la partie peut te rendre « pas indispensable » pendant ton absence.') : partir();
+  if ('partir' in d) return EL?.actif() ? dire('En ligne, les vacances ne marchent pas. La partie t’attend.') : partir();
   if ('budgets' in d) return budgets();
   if ('partager' in d) { const v = +$('#partage').value, e = g.transferts - v, x = e ? G.repartir(etat, cid, e) : ''; fen.close(); return agir(x, 'Budgets modifiés.'); }
   if (d.causer) return causer(d.causer, d.sujet || null, null, t.closest('.fiche') ? 'fiche' : t.closest('.clan-f') ? 'clan' : t.closest('.causerie') ? undefined : '');
@@ -1743,10 +1755,10 @@ document.addEventListener('click', async ev => {
     if ('actions3d' in d) { poser('actions3d', veut3d() ? '0' : '1'); mettre3d(); majDirect(); dire(veut3d() ? 'Les occasions, coups francs et penaltys passent en 3D.' : 'Les actions restent vues du dessus.'); }
     if (d.mode) { direct.mode = d.mode; if (!direct.duel) poser('mode2d', d.mode); majDirect(); }
     if ('boutfin' in d) { menerAuBout(m); direct.t2d.scene = direct.t2d.fete = null; direct.file = []; direct.vus = [...direct.vus.filter(e => e.type === 'texte'), ...m.evenements].sort((a, b) => a.min - b.min); direct.score = [m.dom.buts, m.ext.buts]; direct.pause = false; direct.finVu = true; direct.vue = 'apercu'; photoStats(); majDirect(); }
-    if ('fini' in d && direct.x.selection) return finSelection(m, direct.x);
-    if ('fini' in d && direct.x.amical) return finAmical(m, direct.x);
-    if ('fini' in d && direct.duel) return causeries(m, 'apres', () => { M.terminer(etat, direct.x, m); direct.duel.tension.appliquer(); cancelAnimationFrame(direct.image); direct = null; aller('accueil', true); dessiner(); EL.finDuel(); });
-    if ('fini' in d) return causeries(m, 'apres', () => confsApres(m, () => finDirect(m, direct.x)));
+    if ('fini' in d && direct.x.selection) return interviews(m, () => finSelection(m, direct.x), ['dom', 'ext'].filter(c => m[c].club === Sel.id(direct.x.selection)));
+    if ('fini' in d && direct.x.amical) return interviews(m, () => finAmical(m, direct.x));
+    if ('fini' in d && direct.duel) return causeries(m, 'apres', () => { EL.noterInterviews(); M.terminer(etat, direct.x, m); direct.duel.tension.appliquer(); cancelAnimationFrame(direct.image); direct = null; aller('accueil', true); dessiner(); EL.finDuel(); });
+    if ('fini' in d) return causeries(m, 'apres', () => interviews(m, () => confsApres(m, () => finDirect(m, direct.x))));
     if (d.parlermi) { parole = { m, moment: 'mi', file: [d.parlermi], fin: direct.duel ? v => { direct.vue = v === 'banc' ? 'tactique' : 'apercu'; majDirect(); banc(); } : reprise }; return dessinerParole(); }
     if (d.ongletdirect) { direct.onglet = d.ongletdirect; banc(); }
     if (d.sortir) { const k = 'sort' + d.cote, a = direct[k], e = direct['entre' + d.cote]; if (e) return changerDirect(d.cote, d.sortir, e); if (a && a !== d.sortir) return echangerDirect(d.cote, a, d.sortir); direct[k] = a ? null : d.sortir; if (!a) direct.onglet = 'joueurs'; banc(); }
@@ -1867,7 +1879,8 @@ const active = lire('active'), json = active && lire('partie-' + active);
 EL = globalThis.EnLigne?.brancher({ M, K, h, app, fen, LIGUES, lire, poser, dire, icone, maillot, montrer, dessiner, caleFond, monClub, Ves, duelEnCours: () => direct?.duel, direct: () => direct, etat: () => etat, futur: () => futurDe(moi),
   occupe: () => !!(direct || gala || parole || conf || course || fen.open && !$('.el-f', fen)), enMatch: () => !!(direct || parole || conf), duel: (x, canal) => { Gui.fermer(); if (fen.open) fen.close(); lancerDirect(canal); },
   aller: p => { aller(p); dessiner(); }, accueil: () => { poser('active', null); accueil(); }, fermer: () => { if (fen.open) fen.close(); if (direct) cancelAnimationFrame(direct.image); direct = null; etat = null; emplacement = null; },
-  quitterMatch: () => { if (direct) cancelAnimationFrame(direct.image); direct = parole = conf = null; if (fen.open) fen.close(); },
+  jouer: () => { Gui.fermer(); if (fen.open) fen.close(); lancerDirect(); }, infosMatch, media: (cid, t, R) => Med.interview?.(etat, cid, t, R), rafraichir: () => { $('#commandes').dataset.e = ''; majDirect(); },
+  quitterMatch: () => { if ($('#interview[open]')) Interview.fermer(); if (direct) cancelAnimationFrame(direct.image); direct = parole = conf = null; if (fen.open) fen.close(); },
   remplacer: (e, i, neuf) => { etat = e; emplacement = null; moi = i; if (neuf) { vue.comp = vue.club = vue.journee = vue.tour = vue.futurs = null; passe.length = 0; const r = etat.resultats; derniers = r ? { titre: 'Résultats du ' + dateLe(r.j, { day: 'numeric', month: 'long' }), blocs: r.blocs.slice().sort((a, b) => b.l.some(m => m.includes(monClub())) - a.l.some(m => m.includes(monClub()))) } : null; } else redessiner(); },
   arriver: () => { if (fen.open) fen.close(); page = etat.termine || mesMatchs().some(x => x.ligne.includes(monClub())) ? 'match' : 'accueil'; menuOuvert = false; scrollTo(0, 0); dessiner(); if (page !== 'match' || etat.termine) feter(); } }) || null;
 photosPretes.then(() => { if (EL?.invitation() || EL?.retour()) return; if (json) ouvrir(+active, json, true); else accueil(); });

@@ -1,7 +1,8 @@
 /* Carrière en ligne à plusieurs : chacun son club, sur son appareil.
    La partie est la même que hors ligne (plusieurs entraîneurs dans etat.entraineurs), gardée sur un serveur.
    - Chacun modifie sa copie ; envoyer() la dépose. Si quelqu'un a écrit entre-temps, fusion() réunit les deux.
-   - Le calendrier n'avance que quand tous les joueurs indispensables sont prêts : le serveur le vérifie. L'appareil du dernier prêt calcule la suite (avancer).
+   - Le calendrier n'avance que quand tous les joueurs sont prêts : le serveur le vérifie. L'appareil du dernier prêt calcule la suite (avancer).
+   - Les jours de match, les matchs de tous les joueurs commencent ensemble, quand chacun l'a demandé (e.duels['coup:jour']).
    - Deux joueurs l'un contre l'autre : le match part quand les deux l'ont demandé, et dure cinq minutes et se déroule à l'identique sur les deux appareils :
      même hasard, même horloge (celle du serveur), et chaque changement est daté par le serveur puis rejoué des deux côtés (table).
    Adresse du serveur : donnees/en-ligne.js. Sans ce fichier, rien ne change dans le jeu. */
@@ -70,7 +71,7 @@ async function ouvrir(t) {
   const s = atob(t.slice(2)), o = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) o[i] = s.charCodeAt(i);
   return new Response(new Blob([o]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
 }
-const ERREURS = { inconnu: 'Cet appareil n’est plus dans la partie.', absente: 'Aucune partie avec ce code. Vérifie les 6 lettres et chiffres.', nom: 'Écris ton nom.', 'nom pris': 'Ce nom est déjà pris dans la partie. Choisis-en un autre.', 'club pris': 'Ce club est déjà pris. Choisis-en un autre.', club: 'Choisis un club.', complet: 'La partie est complète : 8 joueurs au maximum.', commencee: 'La partie a déjà commencé.', change: 'Quelqu’un vient d’arriver ou de changer de club. Réessaie.', plein: 'Le serveur est plein pour le moment.', reserve: 'Seul le créateur de la partie peut faire ça.', dernier: 'Il faut au moins un joueur indispensable.' };
+const ERREURS = { inconnu: 'Cet appareil n’est plus dans la partie.', absente: 'Aucune partie avec ce code. Vérifie les 6 lettres et chiffres.', nom: 'Écris ton nom.', 'nom pris': 'Ce nom est déjà pris dans la partie. Choisis-en un autre.', 'club pris': 'Ce club est déjà pris. Choisis-en un autre.', club: 'Choisis un club.', complet: 'La partie est complète : 8 joueurs au maximum.', commencee: 'La partie a déjà commencé.', change: 'Quelqu’un vient d’arriver ou de changer de club. Réessaie.', plein: 'Le serveur est plein pour le moment.', reserve: 'Seul le créateur de la partie peut faire ça.', dernier: 'Il faut au moins un joueur attendu.', recent: 'Ce joueur est venu il y a moins de trois jours : la partie l’attend.' };
 function client({ url, cle }) {
   return async (nom, args) => {
     let r; const c = new AbortController(), t = setTimeout(() => c.abort(), 25000);
@@ -194,21 +195,21 @@ function brancher(E) {
     clearTimeout(minuteur); if (!S) return; const s = S;
     try {
       if (!document.hidden && !occupe) {
-        // L'état complet pèse lourd : on ne le prend que pour un nouveau rendez-vous, ou de temps en temps.
+        // L'état complet n'est pris que s'il a changé : résultat d'un autre joueur, classement, transferts.
         const r = await rpc('suivre', { p_code: s.code, p_jeton: s.jeton, p_version: null }); if (S !== s) return; liaison(true); s.joueurs = r.joueurs; s.n = r.n;
         if (!s.lance) { if (r.lance) return entrer(); if (ecran === 'salon') dessinerSalon(); }
-        else if ((r.u !== s.u || r.v !== s.v && Date.now() - vuLe > 45000 || retard) && (!E.occupe() || r.u !== s.u && E.enMatch())) await prendre();
+        else if ((r.u !== s.u || r.v !== s.v && Date.now() - vuLe > 3000 && !document.activeElement?.matches('input,select,textarea') || retard) && (!E.occupe() || r.u !== s.u && E.enMatch())) await prendre();
         else montrerEtat();
-        if (S === s && s.lance) { lancerDuel(); await essayerAvance(); }
+        if (S === s && s.lance) { lancer(); await essayerAvance(); }
       }
     } catch (e) { if (S !== s) return; if (e.code === 'inconnu') { oublier(s.code); sortir(); dire('Tu n’es plus dans cette partie.'); return accueil(); } liaison(false); }
-    if (S === s) minuteur = setTimeout(suivre, s.lance ? moiJ()?.pret || monDuel() ? 2500 : 6000 : 2500);
+    if (S === s) minuteur = setTimeout(suivre, s.lance && !moiJ()?.pret && !monCoup() ? 4000 : 2500);
   }
   async function prendre() {
     await envoi?.catch(() => {}); if (!S) return; const s = S, r = await rpc('suivre', { p_code: s.code, p_jeton: s.jeton, p_version: s.v }); if (S !== s) return; vuLe = Date.now(); s.joueurs = r.joueurs;
     if (r.etat) recevoir(await ouvrir(r.etat), r); else s.u = r.u;
     if (!E.occupe() && accueillir(M, K, E.etat(), s.joueurs)) { sauver(); E.dessiner(); dire('Un nouvel entraîneur arrive dans la partie.'); }
-    lancerDuel();
+    lancer();
   }
   // Tout le monde est prêt : le premier appareil qui le voit calcule la suite, le serveur n'en garde qu'une.
   async function essayerAvance() {
@@ -236,11 +237,19 @@ function brancher(E) {
 
   /* ----- Deux joueurs l'un contre l'autre ----- */
   const duelDe = x => { const j = x && x.ligne.slice(0, 2).map(k => S.joueurs.find(j => j.club === k)); return j && j[0] && j[1] && j.every(p => p.requis) ? j : null; };
-  const monDuel = () => { if (!actif()) return null; const x = monMatch(), j = duelDe(x); if (!j) return null; const c = cleDuel(E.etat(), x), d = E.etat().duels?.[c] || {}; return { x, cle: c, d, autre: j.find(p => p.n !== S.n), moi: E.monClub() }; };
-  let partant = false;
-  async function demanderDuel() { const D = monDuel(); if (!D) return; const e = E.etat(); ((e.duels ??= {})[D.cle] ??= {})[D.moi] = 1; E.dessiner(); try { await envoyer({ urgent: true }); lancerDuel(); suivre(); } catch (x) { dire(x.message); } }
+  // Le coup d'envoi commun. avec : les autres joueurs qui jouent aussi ce jour-là. d : les clubs qui ont dit être prêts.
+  const cleCoup = () => 'coup:' + E.etat().jour, avecMoi = () => S.joueurs.filter(j => j.n !== S.n && j.requis && M.matchsDuJour(E.etat()).some(y => y.ligne.slice(0, 2).includes(j.club)));
+  const monCoup = () => { const x = actif() && monMatch(); if (!x) return null; const avec = avecMoi(), d = E.etat().duels?.[cleCoup()] || {}; return { x, avec, d, manque: avec.filter(j => !d[j.club]), moi: E.monClub(), autre: duelDe(x)?.find(p => p.n !== S.n) }; };
+  const monDuel = () => { const c = monCoup(); return c?.autre ? { ...c, cle: cleDuel(E.etat(), c.x) } : null; };
+  let partant = false, lance = '';
+  async function demanderCoup() { const D = monCoup(); if (!D) return; const e = E.etat(); ((e.duels ??= {})[cleCoup()] ??= {})[D.moi] = 1; E.dessiner(); try { await envoyer({ urgent: true }); lancer(); suivre(); } catch (x) { dire(x.message); } }
+  // Tout le monde est là : le match s'ouvre tout seul, en direct entre deux joueurs, comme d'habitude contre l'ordinateur.
+  function lancer() {
+    const D = monCoup(); if (!D || !D.avec.length || !D.d[D.moi] || D.manque.length || E.occupe() || S.fige) return; if (D.autre) return lancerDuel();
+    const k = [S.code, E.etat().saison, E.etat().jour].join(':'); if (lance === k) return; lance = k; E.jouer();
+  }
   async function lancerDuel() {
-    const D = monDuel(); if (!D || partant || S.fige || E.occupe() || !D.x.ligne.slice(0, 2).every(k => D.d[k])) return;
+    const D = monDuel(); if (!D || partant || S.fige || E.occupe() || !D.d[D.moi] || D.manque.length) return;
     if (JSON.stringify(E.etat()) !== S.base) return void envoyer().then(lancerDuel, () => {});
     const s = S, base = s.base, cle = E.etat().saison + ':' + D.cle, demander = (depuis, action) => rpc('duel', { p_code: s.code, p_jeton: s.jeton, p_cle: cle, p_depuis: depuis, p_action: action || null });
     partant = true; let r; try { r = await demander(0); } catch { return; } finally { partant = false; }
@@ -252,7 +261,7 @@ function brancher(E) {
     E.duel(D.x, {
       ouvrir(m, voir) {
         T = table(M, E.Ves, E.etat(), m, voir, C.rythme || 1); noter(r); let dernier = performance.now();
-        const boucle = async () => { if (S !== s || E.duelEnCours() !== T || T.tension.issue) return; if (!document.hidden) try { noter(await demander(T.log.length)); dernier = performance.now(); } catch {} tic = setTimeout(boucle, 1100 / Math.min(3, C.rythme || 1)); };
+        const boucle = async () => { if (S !== s || E.duelEnCours() !== T || T.interview('dom') && T.interview('ext')) return; if (!document.hidden) try { noter(await demander(T.log.length)); dernier = performance.now(); } catch {} tic = setTimeout(boucle, 1100 / Math.min(3, C.rythme || 1)); };
         document.addEventListener('visibilitychange', () => { if (!document.hidden && E.duelEnCours() === T) { clearTimeout(tic); boucle(); } });
         tic = setTimeout(boucle, 600);
         T.maintenant = () => T.t + performance.now() - recu; T.coupe = () => performance.now() - dernier > 6000;
@@ -260,6 +269,8 @@ function brancher(E) {
         // Un événement déjà loin derrière (page rouverte, veille) est écrit sans être rejoué.
         // Un but a droit à plus de retard, le temps de sa scène en 3D, sauf vers la fin : le face-à-face commence à la même heure pour les deux.
         T.vieux = (min, but) => T.t - T.heure(min) > (but === undefined ? 16000 : !but || min > m.limite - 6 ? 8000 : 24000) / (C.rythme || 1);
+        // Ce que chaque entraîneur a dit au micro après le match.
+        T.interview = c => { const a = T.log.find(a => a.a === 'interview' && a.c === m[c].club); return a ? String(a.texte ?? '').slice(0, 200) : ''; };
         T.montre = () => { const t = T.maintenant(), s = x => Math.max(0, Math.ceil(x / 1000)), k = s(T.heure(m.limite) - Math.max(0, t)); return T.coupe() ? 'Connexion…' : m.fin ? `${s(T.heure(m.minute) + racine.Tension.FACE - t)} s` : t < 0 ? `Début dans ${s(-t)} s` : T.pause() ? `Reprise dans ${s(T.heure(46) - t)} s` : `${Math.floor(k / 60)}:${String(k % 60).padStart(2, '0')}`; };
         return T;
       },
@@ -286,10 +297,26 @@ function brancher(E) {
   function dessinerFace() {
     const d = enCours(), z = sel('#el-face'); if (!d || !z) return; const X = d.duel.tension, moi = moiC(d), lui = luiC(d), I = X.issue, dure = I && ['bousculade', 'bagarre'].includes(I.n), camp = c => `<div class="el-coach">${maillot(M.club(d.m[c].club), 64)}<b>${h(X.coach(c))}</b>${I && TE.GESTES[I.gestes[c]][1] ? `<q>${TE.GESTES[I.gestes[c]][1]}</q>` : ''}</div>`;
     z.className = I ? 'issue ' + I.n : ''; const tete = `<div class="el-scene">${camp('dom')}<div class="el-choc" aria-hidden="true">${dure || I?.n === 'mots' ? '!!!' : I?.n === 'accolade' ? icone('coeur') : ''}</div>${camp('ext')}</div>`;
-    z.innerHTML = `<section>${I ? `<h2 id="el-face-t">${I.titre}</h2>${tete}<p>${h(I.texte)}</p><ul class="el-effets">${X.effets(moi).map(([s, t]) => `<li class="${s > 0 ? 'bien' : s < 0 ? 'mal' : 'doux'}">${h(t)}</li>`).join('')}</ul><button class="fort" data-el="facefin">Voir le match</button>`
+    z.innerHTML = `<section>${I ? `<h2 id="el-face-t">${I.titre}</h2>${tete}<p>${h(I.texte)}</p><ul class="el-effets">${X.effets(moi).map(([s, t]) => `<li class="${s > 0 ? 'bien' : s < 0 ? 'mal' : 'doux'}">${h(t)}</li>`).join('')}</ul><button class="fort" data-el="facefin">Aller à l’interview</button>`
       : `<header><h2 id="el-face-t">Face à ${h(X.coach(lui))}</h2><b id="el-face-h"></b></header>${tete}<div class="el-tens"><span>${TE.niveau(X.v)}</span>${jauge(X.v)}</div>${X.gestes[moi] || d.gesteEnvoye ? `<p>Tu as choisi : <b>${TE.GESTES[X.gestes[moi] || d.gesteEnvoye][0]}</b>. On attend ${h(X.coach(lui))}.</p>` : `<p>Le match est fini. Que fais-tu ?</p><div class="el-gestes">${Object.entries(TE.GESTES).map(([k, [n, t, v]]) => `<button data-el="geste" data-k="${k}" class="${v > 0 ? 'ton-non' : v < 0 ? 'ton-oui' : ''}"><b>${n}</b>${t ? `<small>${cit(t)}</small>` : ''}</button>`).join('')}</div>`}`}</section>`;
     z.querySelector('button')?.focus({ preventScroll: true }); 
   }
+  /* L'interview : chacun écrit et dit la sienne, puis voit et entend celle de l'autre. */
+  function interviews() {
+    const d = enCours(), I = racine.Interview; if (!d || d.micro) return; d.micro = true; const T = d.duel, moi = moiC(d), lui = luiC(d), ici = () => enCours() === d, debut = performance.now();
+    const infos = c => ({ ...E.infosMatch(d.m, c), nom: T.tension.coach(c) }), dire2 = (c, texte, suite) => I.jouer({ ...infos(c), texte, autre: c === moi ? 0 : 1 }, () => { if (ici()) suite(); });
+    const fin = () => { sel('#el-micro')?.remove(); d.interviews = true; E.rafraichir(); };
+    const attendre = () => {
+      if (!ici()) return; const t = T.interview(lui); if (t && !d.seul) { sel('#el-micro')?.remove(); return dire2(lui, t, fin); } if (d.seul) return fin();
+      if (!sel('#el-micro')) { const n = document.createElement('div'); n.id = 'el-micro'; n.className = 'el-voile'; n.setAttribute('role', 'status'); n.innerHTML = `<section><h2>Interview de ${h(T.tension.coach(lui))}</h2><p>${h(T.tension.coach(lui))} prépare sa réponse. Tu vas la voir et l’entendre ici.</p><button data-el="sansattendre" hidden>Continuer sans attendre</button></section>`; sel('.jour')?.append(n); }
+      const b = sel('#el-micro button'); if (b?.hidden && performance.now() - debut > 60000 / (C.rythme || 1)) b.hidden = false; setTimeout(attendre, 400);
+    };
+    const envoyerTexte = async texte => { for (let i = 0; i < 20 && ici() && !T.interview(moi); i++) if (!await T.agir({ a: 'interview', texte })) await new Promise(f => setTimeout(f, 2500)); };
+    if (T.interview(moi)) return attendre(); // page rouverte : la réponse est déjà partie
+    I.ecrire(infos(moi), t => { if (!ici()) return; envoyerTexte(t.replace(/"/g, '”').replace(/\\/g, '/')); dire2(moi, t, attendre); });
+  }
+  // Les réponses connues entrent dans les Médias de la partie.
+  function noterInterviews() { const d = enCours(); if (d) for (const c of ['dom', 'ext']) { const t = d.duel.interview(c); if (t) E.media(d.m[c].club, t, E.infosMatch(d.m, c).resultat); } }
   // Appelé à chaque image du match
   function battre() { const d = enCours(); if (!d) return; dessinerBanc(); const t = sel('#el-face-h'); if (t) { const v = d.duel.montre(); if (t.textContent !== v) t.textContent = v; } }
 
@@ -320,8 +347,8 @@ function brancher(E) {
   }
   // L'aide pas à pas (guides.js) parle de « Continuer » ; en ligne, ce bouton s'appelle « Je suis prêt ».
   const pas = racine.Guides?.GUIDES.accueil?.[1], seul = pas?.[0];
-  function aider(v) { if (seul) pas[0] = v ? [seul[0], 'Dis que tu es prêt', 'Règle ton équipe, puis touche ce bouton. Les jours passent jusqu’au prochain match quand tous les joueurs indispensables sont prêts.'] : seul; }
-  const AIDE = '<h3>Jouer en ligne</h3><ol class="etapes"><li><b>Appuie sur Je suis prêt.</b> Le calendrier avance quand tous les joueurs indispensables sont prêts.</li><li><b>Contre l’ordinateur,</b> choisis Jouer le match pour le voir, ou Jeu rapide pour le résultat.</li><li><b>Contre un ami,</b> le match dure cinq minutes, en direct pour vous deux. Il part quand vous êtes prêts tous les deux.</li><li><b>Le bouton des joueurs,</b> en haut, montre qui est prêt et qui on attend.</li></ol>';
+  function aider(v) { if (seul) pas[0] = v ? [seul[0], 'Dis que tu es prêt', 'Règle ton équipe, puis touche ce bouton. Les jours passent jusqu’au prochain match quand vous êtes tous prêts.'] : seul; }
+  const AIDE = '<h3>Jouer en ligne</h3><ol class="etapes"><li><b>Appuie sur Je suis prêt.</b> Le temps avance seulement quand vous êtes tous prêts.</li><li><b>Les jours de match,</b> touche Prêt pour le coup d’envoi. Vos matchs commencent ensemble quand tout le monde l’a fait.</li><li><b>Contre un ami,</b> le match dure cinq minutes, en direct pour vous deux.</li><li><b>Le bouton des joueurs,</b> en haut, montre qui est prêt et qui on attend.</li></ol>';
   /* ----- Ne pas perdre la partie : au départ du jeu et dans une carrière solo, on la rappelle ----- */
   const autres = l => l.filter(j => j.n !== S.n).map(j => j.nom), ensemble = l => l.length < 2 ? l[0] || '' : l.slice(0, -1).join(', ') + ' et ' + l[l.length - 1];
   let veille = 0, nouvelle = null; // nouvelle : { code, joueurs, lance }, ce que le serveur dit de ma dernière partie quand je n'y suis pas
@@ -376,22 +403,25 @@ function brancher(E) {
     if (t === dernierSalon && document.querySelector('.el-liste')) return; if (document.activeElement?.id === 'el-champ') return; const y = scrollY, a = document.activeElement?.dataset?.k, plie = document.querySelector('#el-changer')?.open; dernierSalon = t; E.app.innerHTML = t; if (plie) document.querySelector('#el-changer')?.setAttribute('open', ''); scrollTo(0, y); E.caleFond(); if (a) document.querySelector(`[data-k="${a}"]`)?.focus({ preventScroll: true });
   }
   // Fenêtre des joueurs, pendant la partie.
-  const dit = j => j.pret ? '<b class="bien">Prêt</b>' : !j.requis ? '<span class="doux">Pas indispensable</span>' : `<b class="moy">${j.ici ? 'Joue encore' : 'Absent'}</b>`, depuis = j => j.ici ? 'en ligne' : j.vu < 3600 ? `vu il y a ${Math.max(1, Math.round(j.vu / 60))} min` : j.vu < 86400 ? `vu il y a ${Math.round(j.vu / 3600)} h` : `vu il y a ${Math.round(j.vu / 86400)} j`;
-  const lignes = () => { const moi = moiJ(), hote = S.joueurs.find(j => j.hote), droit = moi.hote || hote.vu > 259200; return S.joueurs.map(j => `<li>${maillot(M.club(j.club), 30)}<span><b>${h(j.nom)}${j.n === S.n ? ' (toi)' : ''}</b><small>${h(chez(j.club))}, ${depuis(j)}</small></span>${dit(j)}${droit ? `<label class="case"><input type="checkbox" data-elrequis="${j.n}" ${j.requis ? 'checked' : ''}><span>Indispensable</span></label>` : ''}</li>`).join(''); };
+  const dit = j => j.pret ? '<b class="bien">Prêt</b>' : !j.requis ? '<span class="doux">Remplacé par son adjoint</span>' : `<b class="${j.ici ? 'moy' : 'mal'}">${j.ici ? 'Pas encore prêt' : 'Pas dans la partie'}</b>`, depuis = j => j.ici ? 'dans la partie en ce moment' : j.vu < 3600 ? `jeu fermé ou autre carrière, vu il y a ${Math.max(1, Math.round(j.vu / 60))} min` : j.vu < 86400 ? `vu il y a ${Math.round(j.vu / 3600)} h` : `vu il y a ${Math.round(j.vu / 86400)} j`;
+  const lignes = () => { const moi = moiJ(), hote = S.joueurs.find(j => j.hote), droit = moi.hote || hote.vu > 259200; return S.joueurs.map(j => `<li>${maillot(M.club(j.club), 30)}<span><b>${h(j.nom)}${j.n === S.n ? ' (toi)' : ''}</b><small>${h(chez(j.club))}, ${depuis(j)}</small></span>${dit(j)}${droit && j.n !== S.n && j.vu > 259200 ? `<label class="case"><input type="checkbox" data-elrequis="${j.n}" ${j.requis ? 'checked' : ''}><span>L’attendre</span></label>` : ''}</li>`).join(''); };
   function fenetre() {
     const moi = moiJ();
-    E.montrer(`<div class="el-f"><h2>Les joueurs</h2><ul class="el-liste" id="el-lignes">${lignes()}</ul><p class="petit doux">Le calendrier attend tous les joueurs indispensables. Pour les autres, l’adjoint dirige les matchs manqués.${moi.hote ? '' : ' Le créateur de la partie choisit qui est indispensable.'}</p>
+    E.montrer(`<div class="el-f"><h2>Les joueurs inscrits</h2><ul class="el-liste" id="el-lignes">${lignes()}</ul><p class="petit doux">Le temps n’avance que quand tout le monde est prêt. Si quelqu’un ne vient plus pendant trois jours, son adjoint peut le remplacer jusqu’à son retour.</p>
       <div class="el-invite"><div><span>Code de la partie</span>${code(S.code)}</div><button data-el="copier">Copier le lien d’invitation</button></div><p class="petit">Ta clé personnelle, pour reprendre ta place sur un autre appareil : <b>${h(S.jeton)}</b>. Garde-la pour toi.</p></div>`);
   }
   const texteBouton = () => {
     const l = bloquants(); if (!lie) return ['Hors connexion', 'Nouvel essai…']; if (occupe) return ['Ça avance…', 'Les jours passent'];
-    if (moiJ()?.pret) return ['Prêt', l.length ? 'On attend ' + noms(l) : 'On y va']; if (monMatch()) return ['Continuer', 'Jour de match'];
+    if (moiJ()?.pret) return ['Prêt', l.length ? 'On attend ' + noms(l) : 'On y va']; if (monMatch()) return ['Mon match en ligne', 'Jour de match'];
     const a = l.filter(j => j.n !== S.n); if (E.etat().termine) return ['Je suis prêt', 'Saison suivante']; return ['Je suis prêt', a.length ? `${S.joueurs.filter(j => j.requis && j.pret).length} sur ${S.joueurs.filter(j => j.requis).length} prêts` : l.length ? 'On n’attend que toi' : ''];
   };
   // Le bouton de l'en-tête, à la place de « Continuer ».
   function bouton() { const [a, b] = texteBouton(), p = moiJ()?.pret; return `<button class="bouton-rond el-joueurs" data-el="joueurs" aria-label="Les joueurs de la partie">${icone('groupe')}<i>${S.joueurs.length}</i></button><button class="fort continuer ${p ? 'el-pret' : ''}" data-el="pret" aria-pressed="${!!p}"><b>${h(a)}</b><span>${h(b)}</span></button>`; }
   function montrerEtat() { if (!actif()) return; const e = document.querySelector('#el-etat'), et = e && etatJoueurs(); if (e && e.outerHTML !== et && !e.contains(document.activeElement)) e.outerHTML = et; const b = document.querySelector('button.continuer[data-el="pret"]'); if (b) { const [x, y] = texteBouton(); b.children[0].textContent = x; b.children[1].textContent = y; b.setAttribute('aria-pressed', !!moiJ()?.pret); b.classList.toggle('el-pret', !!moiJ()?.pret); } const l = document.querySelector('#el-lignes'); if (l && !l.contains(document.activeElement)) l.innerHTML = lignes(); const d = document.querySelector('#el-duel'); if (d) d.outerHTML = blocDuel(); }
-  function blocDuel() { const D = monDuel(); if (!D) return ''; const pret = D.d[D.moi]; return `<div id="el-duel" class="el-duel"><p>${pret ? `On attend <b>${h(D.autre.nom)}</b>. Le match partira tout seul.` : `Tu joues contre <b>${h(D.autre.nom)}</b>.${D.d[D.autre.club] ? ' Il ne manque que toi.' : ''}`}</p>${pret ? '' : '<button class="fort" data-el="duel">Prêt pour le coup d’envoi</button>'}<p class="petit doux">Le match dure cinq minutes, en direct pour vous deux. Pendant le jeu, tu fais tes changements et ta tactique, et tu parles à tes joueurs.</p></div>`; }
+  function blocDuel() {
+    const D = monCoup(); if (!D || !D.avec.length) return ''; const pret = D.d[D.moi], n = noms(D.manque), la = D.avec.filter(j => D.d[j.club]);
+    return `<div id="el-duel" class="el-duel"><p>${D.autre ? `Tu joues contre <b>${h(D.autre.nom)}</b>.` : `<b>${h(ensemble(D.avec.map(j => j.nom)))}</b> ${D.avec.length > 1 ? 'jouent' : 'joue'} aussi aujourd’hui.`} ${D.manque.length ? pret ? `On attend <b>${h(n)}</b>. ${D.autre ? 'Le match partira' : 'Vos matchs partiront'} tout seul${D.autre ? '' : 's'}.` : la.length ? `${h(ensemble(la.map(j => j.nom)))} ${la.length > 1 ? 'sont prêts' : 'est prêt'}.` : '' : pret ? 'C’est parti.' : 'Il ne manque que toi.'}</p>${pret ? D.manque.length || D.autre ? '' : '<button class="fort" data-jouer>Reprendre le match</button>' : `<button class="fort" data-el="${D.autre ? 'duel' : 'coup'}">Prêt pour le coup d’envoi</button>`}<p class="petit doux">${D.autre ? 'Le match dure cinq minutes, en direct pour vous deux. Pendant le jeu, tu fais tes changements et ta tactique, et tu parles à tes joueurs.' : 'Vos matchs commencent en même temps. La journée se termine quand tout le monde a fini.'}</p></div>`;
+  }
   const pageLigne = () => `<h2>Partie en ligne</h2><p>Enregistrée sur le serveur, code ${h(S.code)}. Tu peux fermer la page et revenir quand tu veux.</p><div class="rang"><button class="fort" data-el="joueurs">Voir les joueurs</button><button data-exporter>Exporter une copie</button><button data-accueil>Quitter vers l’accueil</button></div>`;
 
   /* ----- Boutons ----- */
@@ -414,10 +444,10 @@ function brancher(E) {
         dessinerSalon(); const l = S.joueurs.slice(), e = M.nouvellePartie(l.map(j => ({ nom: j.nom, club: j.club })), Math.floor(Math.random() * 2 ** 31)); K.suivre(e);
         await rpc('lancer', { p_code: S.code, p_jeton: S.jeton, p_ordre: l.map(j => j.n), p_etat: await serrer(JSON.stringify(e)) }); await entrer(); }),
       copier: () => navigator.clipboard?.writeText(lien(S.code)).then(() => dire('Lien copié : envoie-le à tes amis.'), () => dire('Copie impossible ici. Donne le code ' + S.code + '.')) ?? dire('Donne le code ' + S.code + '.'),
-      joueurs: fenetre, pret: () => pret(!moiJ()?.pret), duel: demanderDuel,
+      joueurs: fenetre, pret: () => pret(!moiJ()?.pret), duel: demanderCoup, coup: demanderCoup,
       banc: () => { ouvert = !ouvert; dessinerBanc(); }, mot: () => { const d = enCours(); if (!d) return; ouvert = false; dessinerBanc(); d.duel.agir({ a: 'mot', k: +t.dataset.k }); },
       geste: async () => { const d = enCours(); if (!d || d.gesteEnvoye) return; d.gesteEnvoye = t.dataset.k; dessinerFace(); if (!await d.duel.agir({ a: 'geste', k: t.dataset.k })) { d.gesteEnvoye = null; dessinerFace(); } },
-      facefin: () => { sel('#el-face')?.remove(); },
+      facefin: () => { sel('#el-face')?.remove(); interviews(); }, sansattendre: () => { const d = enCours(); if (d) d.seul = true; },
     };
     A[a]?.(); return true;
   }
@@ -433,7 +463,7 @@ function brancher(E) {
   function retour() { const c = E.lire('en-ligne-active'), p = c && !ferme && lireParties().find(p => p.code === c); if (p) reprendre(p); return !!p; }
   function choix(k) { (E.etat().futurs ??= {})[place()] = k; sauver(); }
   const vus = () => { try { return JSON.parse(E.lire('en-ligne-vus-' + S.code)) || {}; } catch { return {}; } };
-  return { blocBanc, voirTension, ouvrirFace, battre, aide: t => AIDE + t.replace(/^<h3>.*?<\/h3><ol[^>]*>(<li>.*?<\/li>){2}/, '<h3>Le reste du jeu</h3><ol class="etapes">'), actif, clic, sauver, bouton, invitation, retour, rappel, etatJoueurs, quitter: sortir, blocDuel, pageLigne, finDuel, envoyer, enDuel: () => !!monDuel(), autres: x => E.etat().autresJ?.[x.competition] || [],
+  return { blocBanc, voirTension, ouvrirFace, battre, noterInterviews, aide: t => AIDE + t.replace(/^<h3>.*?<\/h3><ol[^>]*>(<li>.*?<\/li>){2}/, '<h3>Le reste du jeu</h3><ol class="etapes">'), actif, clic, sauver, bouton, invitation, retour, rappel, etatJoueurs, quitter: sortir, blocDuel, pageLigne, finDuel, envoyer, enDuel: () => !!monCoup()?.avec.length, autres: x => E.etat().autresJ?.[x.competition] || [],
     vus, voir: cles => { const v = vus(); for (const k of cles) v[k] = 1; E.poser('en-ligne-vus-' + S.code, JSON.stringify(v)); }, choix, futur: () => E.etat().futurs?.[place()] };
 }
 racine.EnLigne = { fusion, avancer, accueillir, brancher, serrer, ouvrir, table, quand };
