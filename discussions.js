@@ -289,7 +289,7 @@ racine.Discussions = function (c, o) {
   function evenements(etat, cid) {
     const g = G(etat, cid), t = maintenant(etat);
     for (const id in g.elan || {}) if (g.elan[id][1] <= t) delete g.elan[id];
-    for (const p of (g.promesses || []).slice()) { const j = joueur(etat, p.id); if (!j || j.club !== cid) { g.promesses = g.promesses.filter(x => x !== p); continue; } if (p.k !== 'contrat') continue; const k = contrat(etat, j); if (k.fin > p.c || k.salaire > p.sal) tenir(etat, cid, p, true); else if (t >= p.fin) tenir(etat, cid, p, false); }
+    for (const p of (g.promesses || []).slice()) { const j = joueur(etat, p.id); if (!j || j.club !== cid) { g.promesses = g.promesses.filter(x => x !== p); continue; } if (p.k !== 'contrat') continue; const k = contrat(etat, j); if (p.fait || k.fin > p.c || k.salaire > p.sal) tenir(etat, cid, p, true); else if (t >= p.fin) tenir(etat, cid, p, false); }
     // Une lettre laissée sans réponse finit par vexer celui qui s'inquiétait.
     for (const m of g.messages) if (m.lettre && !m.rep && t - m.t > DELAI) { m.rep = '-'; const j = joueur(etat, m.fiche); if (m.lettre[1] < 0 && j?.club === cid) { bouger(etat, j.id, -3); lier(etat, cid, j.id, -1); m.retour = [`${famille(j.nom)} n’a pas eu de réponse. Il se sent ignoré.`]; m.effets = [[-1, 'Son moral et sa confiance en toi baissent un peu.']]; } }
     if (t - (g.courrier?.t ?? -9) < ENTRE) return; const { l, S } = envies(etat, cid), bas = l.filter(x => x[2] < 0), choix = bas.length && tirage(etat) < .75 ? bas : l.filter(x => x[2] > 0); if (!choix.length || choix !== bas && tirage(etat) < .55) return;
