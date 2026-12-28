@@ -88,11 +88,13 @@ const MI = 130000, PAUSE = 40000, quand = k => k * MI / 45 + (k > 45 ? PAUSE : 0
    La minute k se joue à quand(k), après toutes les actions datées avant elle. Rien d'autre ne doit toucher au match.
    voir(quoi, cote, detail) prévient l'écran. */
 function table(M, Ves, etat, m, voir = () => {}, rythme = 1) {
-  const D = { t: -1e9, log: [], i: 0, adjoint: { dom: true, ext: true }, dit: {} }, cotes = ['dom', 'ext'], heure = k => quand(k) / rythme;
+  const D = { t: -1e9, log: [], i: 0, adjoint: { dom: true, ext: true }, dit: {}, tension: racine.Tension.creer(M, etat, m) }, X = D.tension, cotes = ['dom', 'ext'], heure = k => quand(k) / rythme;
   const periode = () => m.minute <= 45 ? 'p1' : m.minute <= 90 ? 'p2' : 'p3', entier = (v, n) => Number.isInteger(v) && v >= 0 && v < n;
   const dernier = n => m.evenements.slice(n);
   function agir(a) {
-    const cote = cotes.find(c => m[c].club === a.c), c = m[cote], n = m.evenements.length; if (!cote || m.fin) return [];
+    const cote = cotes.find(c => m[c].club === a.c), c = m[cote], n = m.evenements.length; if (!cote) return [];
+    if (a.a === 'geste') { if (a.t < heure(m.minute) + racine.Tension.FACE && X.geste(cote, a.k)) voir('geste', cote, a.k); return []; }
+    if (m.fin) return []; if (a.a === 'mot') { const r = X.mot(cote, a.k); voir('mot', cote, r); return r?.effet ? [{ min: m.minute, type: 'texte', texte: r.effet }] : []; }
     let fait = false;
     if (a.a === 'adjoint') { D.adjoint[cote] = !!a.v; fait = true; }
     else if (a.a === 'cri' || a.a === 'mi') {
@@ -119,14 +121,18 @@ function table(M, Ves, etat, m, voir = () => {}, rythme = 1) {
     heure, pause: () => m.minute === 45 && !m.fin && !D.reprise,
     // Un pas : une action ou une minute. Rend les événements à montrer, ou rien s'il faut attendre.
     pas() {
-      if (m.fin) return null; const k = m.minute + 1, T = heure(k), a = D.log[D.i];
+      if (m.fin) { // le face-à-face : on attend les deux gestes, ou la fin du temps
+        if (X.issue) return null; const g = D.log[D.i]; if (g) { D.i++; return agir(g); }
+        if (X.gestes.dom && X.gestes.ext || D.t >= heure(m.minute) + racine.Tension.FACE) { X.conclure(); voir('issue'); return []; } return null;
+      }
+      const k = m.minute + 1, T = heure(k), a = D.log[D.i];
       if (a && a.t < T) { D.i++; return agir(a); }
       if (D.t < T) return null;
       if (k === 46 && !D.reprise) { D.reprise = true; for (const c of cotes) if (!D.dit['mi' + c] && Ves.mode(etat, m[c].club) !== 'non') { D.dit['mi' + c] = 1; voir('mi', c, Ves.parler(etat, m, c, 'mi', '', true)); } voir('reprise'); }
       const n = m.evenements.length; M.minute(etat, m);
       if (m.minute === 45) { Ves.mitemps(etat, m); voir('pause'); }
       if (!m.fin && [58, 67, 75, 82].includes(m.minute)) for (const c of cotes) adjoint(c);
-      return dernier(n);
+      const l = dernier(n); return [...l, ...X.minute(l)];
     },
   });
 }
@@ -245,18 +251,46 @@ function brancher(E) {
     E.duel(D.x, {
       ouvrir(m, voir) {
         T = table(M, E.Ves, E.etat(), m, voir, C.rythme || 1); noter(r); let dernier = performance.now();
-        const boucle = async () => { if (S !== s || E.duelEnCours() !== T || m.fin) return; if (!document.hidden) try { noter(await demander(T.log.length)); dernier = performance.now(); } catch {} tic = setTimeout(boucle, 1100 / Math.min(3, C.rythme || 1)); };
+        const boucle = async () => { if (S !== s || E.duelEnCours() !== T || T.tension.issue) return; if (!document.hidden) try { noter(await demander(T.log.length)); dernier = performance.now(); } catch {} tic = setTimeout(boucle, 1100 / Math.min(3, C.rythme || 1)); };
         document.addEventListener('visibilitychange', () => { if (!document.hidden && E.duelEnCours() === T) { clearTimeout(tic); boucle(); } });
         tic = setTimeout(boucle, 600);
         T.maintenant = () => T.t + performance.now() - recu; T.coupe = () => performance.now() - dernier > 6000;
         T.agir = async a => { try { noter(await demander(T.log.length, a)); return true; } catch (e) { dire(e.reseau ? 'Pas de connexion : refais ton changement dans un instant.' : e.message); return false; } };
         // Un événement déjà loin derrière (page rouverte, veille) est écrit sans être rejoué.
         T.vieux = min => T.t - T.heure(min) > 16000 / (C.rythme || 1);
-        T.montre = () => { const t = T.maintenant(), s = x => Math.max(0, Math.ceil(x / 1000)), k = s(T.heure(m.limite) - Math.max(0, t)); return T.coupe() ? 'Connexion…' : t < 0 ? `Début dans ${s(-t)} s` : T.pause() ? `Reprise dans ${s(T.heure(46) - t)} s` : `${Math.floor(k / 60)}:${String(k % 60).padStart(2, '0')}`; };
+        T.montre = () => { const t = T.maintenant(), s = x => Math.max(0, Math.ceil(x / 1000)), k = s(T.heure(m.limite) - Math.max(0, t)); return T.coupe() ? 'Connexion…' : m.fin ? `${s(T.heure(m.minute) + racine.Tension.FACE - t)} s` : t < 0 ? `Début dans ${s(-t)} s` : T.pause() ? `Reprise dans ${s(T.heure(46) - t)} s` : `${Math.floor(k / 60)}:${String(k % 60).padStart(2, '0')}`; };
         return T;
       },
     });
   }
+  /* La tension pendant le match, et le face-à-face à la fin */
+  const TE = racine.Tension, enCours = () => E.direct?.()?.duel ? E.direct() : null, moiC = d => d.m.dom.club === E.monClub() ? 'dom' : 'ext', luiC = d => moiC(d) === 'dom' ? 'ext' : 'dom', sel = q => document.querySelector(q);
+  const cit = t => '«\u00a0' + t.replace(/ (?=[!?:;])/g, '\u00a0') + '\u00a0»';
+  const jauge = v => `<span class="el-jauge" role="meter" aria-label="Tension" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(v)}"><i style="width:${v}%"></i></span>`;
+  const blocBanc = () => '<div id="el-banc"></div>';
+  let ouvert = false, bulle = 0;
+  function dessinerBanc() {
+    const d = enCours(), z = sel('#el-banc'); if (!d || !z) return; const X = d.duel.tension, a = X.attente(moiC(d)), cle = [ouvert, Math.round(X.v), a, d.finVu, ouvert && X.choix(moiC(d)).map(x => x.k)].join(); if (z.dataset.e === cle) return; z.dataset.e = cle; z.hidden = !!d.finVu; z.className = 'el-t' + (X.v < 30 ? 0 : X.v < 50 ? 1 : X.v < 72 ? 2 : 3);
+    const f = z.contains(document.activeElement) ? document.activeElement.dataset.k || document.activeElement.dataset.el : '';
+    z.innerHTML = `<button data-el="banc" aria-expanded="${ouvert}"><b>${TE.niveau(X.v)}</b>${jauge(X.v)}<span>${ouvert ? 'Fermer' : 'Parler à ' + h(X.coach(luiC(d)))}</span></button>${ouvert ? `<div class="el-mots">${X.choix(moiC(d)).map(({ k, t, v }) => `<button data-el="mot" data-k="${k}" class="${v > 0 ? 'ton-non' : 'ton-oui'}" ${a ? 'disabled' : ''}>${cit(t)}</button>`).join('')}${a ? `<p class="petit doux">Tu pourras reparler dans ${a} minute${a > 1 ? 's' : ''} de jeu.</p>` : ''}</div>` : ''}`;
+    if (f) (z.querySelector(`[data-k="${f}"]:not([disabled])`) || z.querySelector('[data-el=banc]'))?.focus({ preventScroll: true });
+  }
+  function voirTension(quoi, cote, r) {
+    const d = enCours(); if (!d) return; let z = sel('#el-bulle'); if (!z && sel('.jour')) { z = document.createElement('div'); z.id = 'el-bulle'; z.setAttribute('role', 'status'); sel('.jour').append(z); void z.offsetWidth; }
+    if (quoi === 'mot') { if (!r) return; if (z && !d.duel.vieux(d.m.minute)) { clearTimeout(bulle); z.className = 'vu ' + (cote === moiC(d) ? 'moi' : 'lui') + (TE.MOTS[r.k][1] > 0 ? ' dur' : ''); z.innerHTML = `<small>${h(r.de)}</small><b>${cit(r.t)}</b>`; bulle = setTimeout(() => { z.className = ''; }, 4500); } dessinerBanc(); return; }
+    if (quoi === 'geste' || quoi === 'issue') dessinerFace();
+  }
+  function ouvrirFace() { ouvert = false; dessinerBanc(); if (sel('#el-face')) return; const n = document.createElement('div'); n.id = 'el-face'; n.setAttribute('role', 'dialog'); n.setAttribute('aria-modal', 'true'); n.setAttribute('aria-labelledby', 'el-face-t'); sel('.jour')?.append(n); dessinerFace(); }
+  function dessinerFace() {
+    const d = enCours(), z = sel('#el-face'); if (!d || !z) return; const X = d.duel.tension, moi = moiC(d), lui = luiC(d), I = X.issue, dure = I && ['bousculade', 'bagarre'].includes(I.n), camp = c => `<div class="el-coach">${maillot(M.club(d.m[c].club), 64)}<b>${h(X.coach(c))}</b>${I && TE.GESTES[I.gestes[c]][1] ? `<q>${TE.GESTES[I.gestes[c]][1]}</q>` : ''}</div>`;
+    z.className = I ? 'issue ' + I.n : ''; const tete = `<div class="el-scene">${camp('dom')}<div class="el-choc" aria-hidden="true">${dure || I?.n === 'mots' ? '!!!' : I?.n === 'accolade' ? icone('coeur') : ''}</div>${camp('ext')}</div>`;
+    z.innerHTML = `<section>${I ? `<h2 id="el-face-t">${I.titre}</h2>${tete}<p>${h(I.texte)}</p><ul class="el-effets">${X.effets(moi).map(([s, t]) => `<li class="${s > 0 ? 'bien' : s < 0 ? 'mal' : 'doux'}">${h(t)}</li>`).join('')}</ul><button class="fort" data-el="facefin">Voir le match</button>`
+      : `<header><h2 id="el-face-t">Face à ${h(X.coach(lui))}</h2><b id="el-face-h"></b></header>${tete}<div class="el-tens"><span>${TE.niveau(X.v)}</span>${jauge(X.v)}</div>${X.gestes[moi] || d.gesteEnvoye ? `<p>Tu as choisi : <b>${TE.GESTES[X.gestes[moi] || d.gesteEnvoye][0]}</b>. On attend ${h(X.coach(lui))}.</p>` : `<p>Le match est fini. Que fais-tu ?</p><div class="el-gestes">${Object.entries(TE.GESTES).map(([k, [n, t, v]]) => `<button data-el="geste" data-k="${k}" class="${v > 0 ? 'ton-non' : v < 0 ? 'ton-oui' : ''}"><b>${n}</b>${t ? `<small>${cit(t)}</small>` : ''}</button>`).join('')}</div>`}`}</section>`;
+    z.querySelector('button')?.focus({ preventScroll: true }); 
+  }
+  // Appelé à chaque image du match
+  function battre() { const d = enCours(); if (!d) return; dessinerBanc(); const t = sel('#el-face-h'); if (t) { const v = d.duel.montre(); if (t.textContent !== v) t.textContent = v; } }
+
   // Fin d'un duel : les deux appareils ont le même résultat. Le premier arrivé compte, l'autre le reprend tel quel.
   async function finDuel() {
     const s = S, moi = JSON.stringify(E.etat()); s.fige = 1; clearTimeout(minuteur);
@@ -358,6 +392,9 @@ function brancher(E) {
         await rpc('lancer', { p_code: S.code, p_jeton: S.jeton, p_ordre: l.map(j => j.n), p_etat: await serrer(JSON.stringify(e)) }); await entrer(); }),
       copier: () => navigator.clipboard?.writeText(lien(S.code)).then(() => dire('Lien copié : envoie-le à tes amis.'), () => dire('Copie impossible ici. Donne le code ' + S.code + '.')) ?? dire('Donne le code ' + S.code + '.'),
       joueurs: fenetre, pret: () => pret(!moiJ()?.pret), duel: demanderDuel,
+      banc: () => { ouvert = !ouvert; dessinerBanc(); }, mot: () => { const d = enCours(); if (!d) return; ouvert = false; dessinerBanc(); d.duel.agir({ a: 'mot', k: +t.dataset.k }); },
+      geste: async () => { const d = enCours(); if (!d || d.gesteEnvoye) return; d.gesteEnvoye = t.dataset.k; dessinerFace(); if (!await d.duel.agir({ a: 'geste', k: t.dataset.k })) { d.gesteEnvoye = null; dessinerFace(); } },
+      facefin: () => { sel('#el-face')?.remove(); },
     };
     A[a]?.(); return true;
   }
@@ -371,7 +408,7 @@ function brancher(E) {
   function invitation() { const c = propre(location.hash.match(/^#partie-(\w{6})$/)?.[1]); if (!c || ferme) return false; try { history.replaceState(null, '', location.pathname + location.search); } catch {} const p = lireParties().find(p => p.code === c); if (p) reprendre(p); else { form.code = c; accueil(); } return true; }
   function choix(k) { (E.etat().futurs ??= {})[place()] = k; sauver(); }
   const vus = () => { try { return JSON.parse(E.lire('en-ligne-vus-' + S.code)) || {}; } catch { return {}; } };
-  return { aide: t => AIDE + t.replace(/^<h3>.*?<\/h3><ol[^>]*>(<li>.*?<\/li>){2}/, '<h3>Le reste du jeu</h3><ol class="etapes">'), actif, clic, sauver, bouton, invitation, quitter, blocDuel, pageLigne, finDuel, envoyer, enDuel: () => !!monDuel(), autres: x => E.etat().autresJ?.[x.competition] || [],
+  return { blocBanc, voirTension, ouvrirFace, battre, aide: t => AIDE + t.replace(/^<h3>.*?<\/h3><ol[^>]*>(<li>.*?<\/li>){2}/, '<h3>Le reste du jeu</h3><ol class="etapes">'), actif, clic, sauver, bouton, invitation, quitter, blocDuel, pageLigne, finDuel, envoyer, enDuel: () => !!monDuel(), autres: x => E.etat().autresJ?.[x.competition] || [],
     vus, voir: cles => { const v = vus(); for (const k of cles) v[k] = 1; E.poser('en-ligne-vus-' + S.code, JSON.stringify(v)); }, choix, futur: () => E.etat().futurs?.[place()] };
 }
 racine.EnLigne = { fusion, avancer, accueillir, brancher, serrer, ouvrir, table, quand };
