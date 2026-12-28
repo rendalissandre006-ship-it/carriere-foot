@@ -668,13 +668,14 @@ function confsApres(m, fin) {
   const suivante = () => { const p = file.shift(); if (p) ouvrirConf(p, suivante); else fin?.(); }; suivante();
 }
 
-/* Interview obligatoire après chaque match regardé : chaque entraîneur du jeu écrit sa réponse et la dit, puis celui d'en face parle. */
+/* Interview obligatoire, seulement après un match entre deux entraîneurs humains : chacun écrit sa réponse et la dit. Rien contre l'ordinateur. */
 Interview.scene = () => image3d(); Interview.club = id => M.club(id);
 const infosMatch = (m, c) => { const a = m[c], b = m[c === 'dom' ? 'ext' : 'dom'], r = Math.sign(a.buts - b.buts) || (m.tab ? Math.sign(m.tab[0] - m.tab[1]) * (c === 'dom' ? 1 : -1) : 0), k = M.club(b.club); return { club: a.club, resultat: { r, score: `${a.buts} - ${b.buts}`, adv: Sel.code(b.club) ? Sel.le(Sel.code(b.club)) : Med.nomme(b.club) || k.nom }, cle: [etat.saison, etat.jour].join() }; };
 function interviews(m, fin, cotes = cotesHumains(m)) {
   const jeu = direct, file = cotes.slice(), infos = c => infosMatch(m, c);
+  if (cotes.length < 2) return fin();
   const suivant = () => {
-    if (direct !== jeu) return; const c = file.shift(); if (!c) { const b = cotes[0] === 'dom' ? 'ext' : 'dom'; if (!cotes.length || cotes.length > 1) return fin(); const o = infos(b), k = M.club(o.club); return Interview.jouer({ ...o, nom: 'L’entraîneur adverse', autre: 1, texte: Interview.adverse(o, [etat.saison, etat.jour, o.club].join('|')) }, () => { if (direct === jeu) fin(); }); }
+    if (direct !== jeu) return; const c = file.shift(); if (!c) return fin();
     const o = { ...infos(c), nom: (etat.entraineurs.find(e => e.club === m[c].club) || coach()).nom }; Interview.ecrire(o, texte => { if (direct !== jeu) return; if (!direct.x.amical && !direct.x.selection) Med.interview?.(etat, m[c].club, texte, o.resultat); Interview.jouer({ ...o, texte }, suivant); });
   }; suivant();
 }
@@ -1755,7 +1756,7 @@ document.addEventListener('click', async ev => {
     if ('actions3d' in d) { poser('actions3d', veut3d() ? '0' : '1'); mettre3d(); majDirect(); dire(veut3d() ? 'Les occasions, coups francs et penaltys passent en 3D.' : 'Les actions restent vues du dessus.'); }
     if (d.mode) { direct.mode = d.mode; if (!direct.duel) poser('mode2d', d.mode); majDirect(); }
     if ('boutfin' in d) { menerAuBout(m); direct.t2d.scene = direct.t2d.fete = null; direct.file = []; direct.vus = [...direct.vus.filter(e => e.type === 'texte'), ...m.evenements].sort((a, b) => a.min - b.min); direct.score = [m.dom.buts, m.ext.buts]; direct.pause = false; direct.finVu = true; direct.vue = 'apercu'; photoStats(); majDirect(); }
-    if ('fini' in d && direct.x.selection) return interviews(m, () => finSelection(m, direct.x), ['dom', 'ext'].filter(c => m[c].club === Sel.id(direct.x.selection)));
+    if ('fini' in d && direct.x.selection) return finSelection(m, direct.x);
     if ('fini' in d && direct.x.amical) return interviews(m, () => finAmical(m, direct.x));
     if ('fini' in d && direct.duel) return causeries(m, 'apres', () => { EL.noterInterviews(); M.terminer(etat, direct.x, m); direct.duel.tension.appliquer(); cancelAnimationFrame(direct.image); direct = null; aller('accueil', true); dessiner(); EL.finDuel(); });
     if ('fini' in d) return causeries(m, 'apres', () => interviews(m, () => confsApres(m, () => finDirect(m, direct.x))));
