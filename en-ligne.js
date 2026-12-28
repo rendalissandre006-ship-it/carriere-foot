@@ -219,11 +219,11 @@ function brancher(E) {
     if (v && monMatch()) return E.aller('match'); if (v && e.entraineurs[place()]?.renvoi) return E.dessiner();
     if (v && e.termine) { const k = E.futur(); if (S.joueurs.some(j => j.place !== null && j.place !== place() && (e.futurs?.[j.place] || j.club) === k)) return dire('Ce club est pris par un autre joueur. Choisis-en un autre.'); choix(k); }
     try {
-      await envoyer(); if (retard) return dire('Ferme la fenêtre ouverte, puis réessaie.');
+      await envoyer(); if (retard && !E.occupe()) { await prendre(); if (!S || E.etat().saison !== e.saison || E.etat().jour !== e.jour) return; } if (retard) return dire('Ferme la fenêtre ouverte, puis réessaie.');
       const jour = e.saison + ':' + e.jour; let r;
-      for (let i = 0; i < 3; i++) { r = await rpc('pret', { p_code: S.code, p_jeton: S.jeton, p_pret: v, p_urgent: S.u }); if (!S) return; S.joueurs = r.joueurs; if (r.u === S.u) break; await prendre(); if (!S || E.etat().saison + ':' + E.etat().jour !== jour) return; }
+      for (let i = 0; i < 5; i++) { const u = S.u; r = await rpc('pret', { p_code: S.code, p_jeton: S.jeton, p_pret: v, p_urgent: u }); if (!S) return; S.joueurs = r.joueurs; if (!v || r.u === u) break; /* refusé : un rendez-vous ou un joueur nouveau entre-temps */ if (S.u !== r.u) await prendre(); if (!S || E.etat().saison + ':' + E.etat().jour !== jour) return; }
       montrerEtat();
-      if (v && bloquants().length) dire('Tu es prêt. On attend ' + noms(bloquants()) + '.'); suivre();
+      if (v && moiJ()?.pret && bloquants().length) dire('Tu es prêt. On attend ' + noms(bloquants()) + '.'); suivre();
     } catch (x) { dire(x.message); }
   }
 
@@ -279,10 +279,14 @@ function brancher(E) {
       Object.assign(s, { lance: true, v: r.v, u: r.u, joueurs: r.joueurs, n: r.n, base: texte }); ecran = null; vuLe = Date.now();
       const e = M.charger(JSON.parse(texte)).etat, neuf = accueillir(M, K, e, s.joueurs);
       if (!e.entraineurs[place()]) { S = null; dire('Un autre entraîneur a pris ce club. Rejoins la partie avec un autre club.'); oublier(s.code); return accueil(); }
-      E.poser('active', null); E.remplacer(e, place(), true); garder({ code: s.code, jeton: s.jeton, nom: moiJ().nom, club: E.monClub() }); E.arriver(); if (neuf || JSON.stringify(e) !== texte) sauver(); minuteur = setTimeout(suivre, 1500);
+      E.poser('active', null); aider(true); E.remplacer(e, place(), true); garder({ code: s.code, jeton: s.jeton, nom: moiJ().nom, club: E.monClub() }); E.arriver(); if (neuf || JSON.stringify(e) !== texte) sauver(); minuteur = setTimeout(suivre, 1500);
     } catch (e) { quitter(); accueil(e.message); }
   }
-  function quitter() { clearTimeout(minuteur); clearTimeout(tempo); if (actif() && !E.enMatch()) envoyer().catch(() => {}); S = null; ecran = null; retard = false; }
+  // L'aide pas à pas (guides.js) parle de « Continuer » ; en ligne, ce bouton s'appelle « Je suis prêt ».
+  const pas = racine.Guides?.GUIDES.accueil?.[1], seul = pas?.[0];
+  function aider(v) { if (seul) pas[0] = v ? [seul[0], 'Dis que tu es prêt', 'Règle ton équipe, puis touche ce bouton. Les jours passent jusqu’au prochain match quand tous les joueurs indispensables sont prêts.'] : seul; }
+  const AIDE = '<h3>Jouer en ligne</h3><ol class="etapes"><li><b>Appuie sur Je suis prêt.</b> Le calendrier avance quand tous les joueurs indispensables sont prêts.</li><li><b>Contre l’ordinateur,</b> choisis Jouer le match pour le voir, ou Jeu rapide pour le résultat.</li><li><b>Contre un ami,</b> le match dure cinq minutes, en direct pour vous deux. Il part quand vous êtes prêts tous les deux.</li><li><b>Le bouton des joueurs,</b> en haut, montre qui est prêt et qui on attend.</li></ol>';
+  function quitter() { aider(false); clearTimeout(minuteur); clearTimeout(tempo); if (actif() && !E.enMatch()) envoyer().catch(() => {}); S = null; ecran = null; retard = false; }
 
   /* ----- Écrans ----- */
   const cadre = (titre, corps) => `<header class="bande vert"><div class="pile"><h1>${titre}</h1></div></header><main class="bande"><div class="pile el-page">${corps}</div></main>`;
@@ -367,7 +371,7 @@ function brancher(E) {
   function invitation() { const c = propre(location.hash.match(/^#partie-(\w{6})$/)?.[1]); if (!c || ferme) return false; try { history.replaceState(null, '', location.pathname + location.search); } catch {} const p = lireParties().find(p => p.code === c); if (p) reprendre(p); else { form.code = c; accueil(); } return true; }
   function choix(k) { (E.etat().futurs ??= {})[place()] = k; sauver(); }
   const vus = () => { try { return JSON.parse(E.lire('en-ligne-vus-' + S.code)) || {}; } catch { return {}; } };
-  return { actif, clic, sauver, bouton, invitation, quitter, blocDuel, pageLigne, finDuel, envoyer, enDuel: () => !!monDuel(), autres: x => E.etat().autresJ?.[x.competition] || [],
+  return { aide: t => AIDE + t.replace(/^<h3>.*?<\/h3><ol[^>]*>(<li>.*?<\/li>){2}/, '<h3>Le reste du jeu</h3><ol class="etapes">'), actif, clic, sauver, bouton, invitation, quitter, blocDuel, pageLigne, finDuel, envoyer, enDuel: () => !!monDuel(), autres: x => E.etat().autresJ?.[x.competition] || [],
     vus, voir: cles => { const v = vus(); for (const k of cles) v[k] = 1; E.poser('en-ligne-vus-' + S.code, JSON.stringify(v)); }, choix, futur: () => E.etat().futurs?.[place()] };
 }
 racine.EnLigne = { fusion, avancer, accueillir, brancher, serrer, ouvrir, table, quand };
