@@ -475,6 +475,8 @@ function creer(championnats, europe, nationales = racine.COUPES || []) {
     return { etat, ajouts };
   }
 
+  // Condition perdue dans un match joué en entier ou en partie, et reprise par jour de repos. Adouci après jeu-v34 (21, 11 et 3,6), à la demande de la personne.
+  const FATIGUE = { match: 19.5, court: 10, repos: 3.7 };
   // Risque de blessure d'un joueur dans un match : certains sont plus fragiles, et la fatigue compte beaucoup.
   const risqueJoueur = (etat, id) => .006 + .008 * fixe('fragile' + id) + .014 * borne((62 - forme(etat, id)) / 14, 0, 1);
   // Plus il y a de blessés au club, moins il y en a de nouveaux : jamais plus de quatre à la fois.
@@ -537,7 +539,7 @@ function creer(championnats, europe, nationales = racine.COUPES || []) {
         if (!id) continue;
         if (comp) { const s = ((etat.fiches ??= {})[id] ??= {})[comp] ??= [0, 0, 0, 0], b = m.evenements.filter(e => e.type === 'but'); s[0]++; s[1] += b.filter(e => e.joueur === id).length; s[2] += b.filter(e => e.passe === id).length; s[3] = Math.round((s[3] + (notes?.[id] || 6)) * 10) / 10; }
         const court = c.entres.includes(id) || c.sortis.includes(id);
-        etat.forme[id] = Math.round(borne(forme(etat, id) - (court ? 11 : 21) * f, 25, 100));
+        etat.forme[id] = Math.round(borne(forme(etat, id) - (court ? FATIGUE.court : FATIGUE.match) * f, 25, 100));
         if (notes && notes[id]) { const l = (etat.recents ??= {})[id] ??= []; l.push(notes[id]); if (l.length > 5) l.shift(); }
         if (notes && notes[id]) { const n = etat.notes[id] ??= [0, 0]; n[0] = Math.round((n[0] + notes[id]) * 10) / 10; n[1]++; }
         if (tirage(etat) < risqueJoueur(etat, id) * risque * repit(etat, c.club)) { const n = Math.max(1, Math.round(DUREES_BLESSURE[entier(etat, 7)] * (gestion ? gestion.dureeBlessure(etat, c.club) : 1))); etat.blessures[id] = etat.creneau + n; (etat.debutBlessure ??= {})[id] = [etat.jour, n]; }
@@ -663,7 +665,7 @@ function creer(championnats, europe, nationales = racine.COUPES || []) {
 
   function recuperer(etat, jours) {
     const humains = new Set(etat.entraineurs.flatMap(e => effectif(etat, e.club).map(j => j.id))), taux = {};
-    for (const id of Object.keys(etat.forme)) { const k = clubDe(etat, id), f = etat.forme[id] + jours * 3.6 * (gestion && humains.has(id) ? taux[k] ??= gestion.recuperation(etat, k) : 1); if (f >= 100) delete etat.forme[id]; else etat.forme[id] = Math.round(f * 10) / 10; }
+    for (const id of Object.keys(etat.forme)) { const k = clubDe(etat, id), f = etat.forme[id] + jours * FATIGUE.repos * (gestion && humains.has(id) ? taux[k] ??= gestion.recuperation(etat, k) : 1); if (f >= 100) delete etat.forme[id]; else etat.forme[id] = Math.round(f * 10) / 10; }
   }
   function cloreCreneau(etat) {
     for (const x of matchsDuCreneau(etat)) if (x.ligne[2] === null) jouerLigne(etat, x.ligne, x.options, x.competition);
