@@ -109,7 +109,7 @@ racine.Gestion = function (c) {
     for (let i = 0; i < a; i++) { const e = c.auPoids(etat, n, e => ({ G: .01, D: 1, M: 3, A: 7 })[e.p] * Math.pow(1.05, e.r - 55)); e.b++; m.push(e.nom); }
     B.l.unshift({ adv, a, b, m }); B.l.length = Math.min(B.l.length, 8);
   }
-  function promouvoir(etat, cid, n) { const g = G(etat, cid), i = g.jeunes.findIndex(e => e.n === n); if (i < 0 || effectif(etat, cid).length >= 36) return 'Effectif complet : 36 joueurs au maximum.'; const [e] = g.jeunes.splice(i, 1); (etat.espoirs[cid] ??= []).push({ n: e.n, nom: e.nom, nat: e.nat, p: e.p, a: e.a, s: e.s, r: Math.round(e.r), pot: e.pot }); etat.contrats[cid + '/espoir-' + e.n] = [salaireBase({ note: e.r }), etat.saison + 3]; etat.moral[cid + '/espoir-' + e.n] = 88; g.promus = { s: etat.saison, n: (g.promus?.s === etat.saison ? g.promus.n : 0) + 1 }; c.vider(); dire(etat, cid, 'jeunes', e.nom + ' passe professionnel', 'Le jeune rejoint l’équipe première avec un contrat de quatre saisons.'); const pro = c.joueur(etat, cid + '/espoir-' + e.n); if (Med && pro) Med.promu(etat, cid, pro); if (Ves && pro) Ves.promu(etat, cid, pro); return ''; }
+  function promouvoir(etat, cid, n) { const g = G(etat, cid), i = g.jeunes.findIndex(e => e.n === n); if (i < 0 || effectif(etat, cid).length >= 45) return 'Effectif complet : 45 joueurs au maximum.'; const [e] = g.jeunes.splice(i, 1); (etat.espoirs[cid] ??= []).push({ n: e.n, nom: e.nom, nat: e.nat, p: e.p, a: e.a, s: e.s, r: Math.round(e.r), pot: e.pot }); etat.contrats[cid + '/espoir-' + e.n] = [salaireBase({ note: e.r }), etat.saison + 3]; etat.moral[cid + '/espoir-' + e.n] = 88; g.promus = { s: etat.saison, n: (g.promus?.s === etat.saison ? g.promus.n : 0) + 1 }; c.vider(); dire(etat, cid, 'jeunes', e.nom + ' passe professionnel', 'Le jeune rejoint l’équipe première avec un contrat de quatre saisons.'); const pro = c.joueur(etat, cid + '/espoir-' + e.n); if (Med && pro) Med.promu(etat, cid, pro); if (Ves && pro) Ves.promu(etat, cid, pro); return ''; }
 
   /* ----- Transferts ----- */
   function mercato(etat) { if (etat.termine) return null; const j = CRENEAUX[etat.creneau].jour; if (j <= 11) return 'été'; return c.dateCreneau(etat, etat.creneau).getMonth() === 0 ? 'hiver' : null; }
@@ -131,7 +131,7 @@ racine.Gestion = function (c) {
     if (!mercato(etat)) return 'Le marché des transferts est fermé. Il ouvre en été et en janvier.';
     if (etat.prets[j.id]) return 'Ce joueur est en prêt.';
     if (estHumain(etat, j.club)) return 'Ce joueur appartient à un autre entraîneur de la partie : à lui de le mettre en vente.';
-    if (effectif(etat, cid).length >= 36) return 'Ton effectif est complet : 36 joueurs au maximum.';
+    if (effectif(etat, cid).length >= 45) return 'Ton effectif est complet : 45 joueurs au maximum.';
     if (effectif(etat, j.club).filter(x => x.poste === j.poste).length <= ({ G: 1, D: 5, M: 4, A: 3 })[j.poste]) return club(j.club).nom + ' n’a pas assez de joueurs à ce poste pour vendre.';
     return '';
   }
@@ -162,7 +162,7 @@ racine.Gestion = function (c) {
     const sd = salaireDemande(etat, cid, j); if (sal < sd) return { texte: `Le club est d’accord. ${j.nom} demande au moins ${montant(sd)} par an.`, contreSalaire: sd };
     acheter(etat, cid, j, prix, sal, duree); return { ok: true, texte: j.nom + ' signe !' };
   }
-  function acheteur(etat, j) { const l = Object.keys(clubs).filter(k => k !== j.club && !estHumain(etat, k) && Math.abs(force(etat, k) - j.note - .5) < 5 && effectif(etat, k).length < 33); return l.length ? l[entier(etat, l.length)] : null; }
+  function acheteur(etat, j) { const l = Object.keys(clubs).filter(k => k !== j.club && !estHumain(etat, k) && Math.abs(force(etat, k) - j.note - .5) < 5 && effectif(etat, k).length < 40); return l.length ? l[entier(etat, l.length)] : null; }
   function offresRecues(etat, cid, seul) {
     const g = G(etat, cid); if (!mercato(etat)) { g.offres = []; return; }
     g.offres = g.offres.filter(o => o.t > maintenant(etat) - 2);
@@ -175,7 +175,7 @@ racine.Gestion = function (c) {
     }
   }
   // Demandes de prêt pour un joueur de la liste : des clubs où il aurait du temps de jeu. prix : somme versée pour le prêt.
-  function clubsPret(etat, j) { return Object.keys(clubs).filter(k => k !== j.club && !estHumain(etat, k) && force(etat, k) < j.note + 9 && effectif(etat, k).length < 34).sort((a, b) => Math.abs(force(etat, a) - j.note - 3) - Math.abs(force(etat, b) - j.note - 3)).slice(0, 8); }
+  function clubsPret(etat, j) { return Object.keys(clubs).filter(k => k !== j.club && !estHumain(etat, k) && force(etat, k) < j.note + 9 && effectif(etat, k).length < 41).sort((a, b) => Math.abs(force(etat, a) - j.note - 3) - Math.abs(force(etat, b) - j.note - 3)).slice(0, 8); }
   function offresPret(etat, cid, j) {
     const g = G(etat, cid), l = clubsPret(etat, j).filter(k => !g.offres.some(o => o.id === j.id && o.club === k));
     for (let i = 0; i < 2 && l.length; i++) { if (tirage(etat) > .65) continue; const [k] = l.splice(entier(etat, l.length), 1), prix = Math.round(valeur(j) * (.03 + .04 * tirage(etat)) / 10) * 10; g.offres.push({ id: j.id, club: k, prix, t: maintenant(etat), pret: 1 }); dire(etat, cid, 'transfert', `Demande de prêt pour ${j.nom}`, `${club(k).nom} le veut jusqu’à la fin de la saison, paie son salaire et verse ${montant(prix)}.`, { page: 'offres', fiche: j.id, offre: k }); }
@@ -221,7 +221,7 @@ racine.Gestion = function (c) {
     if (j.age > 23 && rangInterne(etat, j) < 15) return club(j.club).nom + ' compte sur lui et refuse un prêt.';
     if (rangInterne(etat, j) < 9) return club(j.club).nom + ' veut le garder.';
     if (effectif(etat, j.club).filter(x => x.poste === j.poste).length <= ({ G: 1, D: 5, M: 4, A: 3 })[j.poste]) return club(j.club).nom + ' manque de joueurs à ce poste.';
-    if (effectif(etat, cid).length >= 36) return 'Ton effectif est complet : 36 joueurs au maximum.';
+    if (effectif(etat, cid).length >= 45) return 'Ton effectif est complet : 45 joueurs au maximum.';
     if (effectif(etat, cid).filter(x => etat.prets[x.id]).length >= 5) return 'Cinq joueurs empruntés au maximum.';
     return '';
   }

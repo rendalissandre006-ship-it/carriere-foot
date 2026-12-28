@@ -163,7 +163,7 @@ racine.Agents = function (c, o) {
     if (!mercato(etat) || etat.termine) return; const L = effectif(etat, cid);
     for (const j of L) {
       const cla = !etat.prets[j.id] && etat.contrats[j.id]?.[2]?.cla, r = cla && valeur(j) / cla; if (!cla || r < .55 || sort(etat, cid, 'paye' + j.id) > (r - .55) * .12 || !o.peutPerdre(etat, cid, j)) continue;
-      const k = parmi(Object.keys(clubs).filter(k => !estHumain(etat, k) && k !== cid && effectif(etat, k).length < 33 && force(etat, k) >= Math.max(j.note - 5, force(etat, cid) - 3)).sort((a, b) => Math.abs(force(etat, a) - j.note - 1) - Math.abs(force(etat, b) - j.note - 1)).slice(0, 6), sort(etat, cid, 'qui' + j.id)); if (!k) continue;
+      const k = parmi(Object.keys(clubs).filter(k => !estHumain(etat, k) && k !== cid && effectif(etat, k).length < 40 && force(etat, k) >= Math.max(j.note - 5, force(etat, cid) - 3)).sort((a, b) => Math.abs(force(etat, a) - j.note - 1) - Math.abs(force(etat, b) - j.note - 1)).slice(0, 6), sort(etat, cid, 'qui' + j.id)); if (!k) continue;
       g.paye = { id: j.id, club: k, prix: cla, t, fin: t + 3 };
       dire(etat, cid, 'transfert', `Clause payée pour ${j.nom}`, `${o.nomme(k).replace(/^./, x => x.toUpperCase())} paie sa clause de ${montant(cla)}. Tu ne peux pas refuser. Il partira dans quelques jours, sauf si tu le convaincs de rester.`, { fiche: j.id, clause: 1, alerte: 1 }); return;
     }

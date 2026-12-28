@@ -146,6 +146,7 @@ function brancher(E) {
   if (!C?.url) return null;
   // Dans Claude, la page n'a pas le droit de joindre le serveur : on y montre seulement l'adresse du jeu en ligne.
   const ferme = !!racine.claude?.use, rpc = client(C);
+  const version = document.querySelector('meta[name="version-jeu"]')?.content, sceau = version || 1; // la version du jeu sur cet appareil
   let ecran = null, S = null, attente = null, minuteur = null, occupe = false;
   // S : la partie ouverte. { code, jeton, n, v : version, u : rendez-vous, base : dernier état commun (texte), joueurs, lance }
   const lireParties = () => { try { return JSON.parse(E.lire('en-ligne')) || []; } catch { return []; } }, ranger = l => E.poser('en-ligne', JSON.stringify(l));
@@ -241,13 +242,17 @@ function brancher(E) {
   const duelDe = x => { const j = x && x.ligne.slice(0, 2).map(k => S.joueurs.find(j => j.club === k)); return j && j[0] && j[1] && j.every(p => p.requis) ? j : null; };
   // Le coup d'envoi commun. avec : les autres joueurs qui ont encore un match à jouer ce jour-là. d : les clubs qui ont dit être prêts.
   const cleCoup = () => 'coup:' + E.etat().jour, avecMoi = () => S.joueurs.filter(j => j.n !== S.n && j.requis && M.matchsDuJour(E.etat()).some(y => y.ligne[2] === null && y.ligne.slice(0, 2).includes(j.club)));
-  const monCoup = () => { const x = actif() && monMatch(); if (!x) return null; const avec = avecMoi(), d = E.etat().duels?.[cleCoup()] || {}; return { x, avec, d, manque: avec.filter(j => !d[j.club]), moi: E.monClub(), autre: duelDe(x)?.find(p => p.n !== S.n) }; };
+  const monCoup = () => { const x = actif() && monMatch(); if (!x) return null; const avec = avecMoi(), d = E.etat().duels?.[cleCoup()] || {}; return { x, avec, d, manque: avec.filter(j => d[j.club] !== sceau), moi: E.monClub(), autre: duelDe(x)?.find(p => p.n !== S.n) }; };
   const monDuel = () => { const c = monCoup(); return c?.autre ? { ...c, cle: cleDuel(E.etat(), c.x) } : null; };
   let partant = false, lance = '';
-  async function demanderCoup() { const D = monCoup(); if (!D) return; const e = E.etat(); ((e.duels ??= {})[cleCoup()] ??= {})[D.moi] = 1; E.dessiner(); try { await envoyer({ urgent: true }); lancer(); suivre(); } catch (x) { dire(x.message); } }
+  async function demanderCoup() { const D = monCoup(); if (!D) return; const e = E.etat(); ((e.duels ??= {})[cleCoup()] ??= {})[D.moi] = sceau; E.dessiner(); try { await envoyer({ urgent: true }); lancer(); suivre(); } catch (x) { dire(x.message); } }
   // Tout le monde est là : le match s'ouvre tout seul, en direct entre deux joueurs, comme d'habitude contre l'ordinateur.
   function lancer() {
-    const D = monCoup(); if (!D || !D.d[D.moi] || D.manque.length || E.occupe() || S.fige) return; if (D.autre) return lancerDuel();
+    const D = monCoup(); if (!D || !D.d[D.moi]) return;
+    // Les effectifs viennent des fichiers du jeu : le match ne part que si tous les appareils ont la même version.
+    if (D.d[D.moi] !== sceau) { if (!E.occupe()) demanderCoup(); return; }
+    if (D.manque.some(j => D.d[j.club])) aJour();
+    if (D.manque.length || E.occupe() || S.fige) return; if (D.autre) return lancerDuel();
     const k = [S.code, E.etat().saison, E.etat().jour].join(':'); if (lance === k) return; lance = k; E.jouer();
   }
   async function lancerDuel() {
@@ -441,7 +446,7 @@ function brancher(E) {
   function bouton() { const [a, b] = texteBouton(), p = moiJ()?.pret; return `<button class="bouton-rond el-joueurs" data-el="joueurs" aria-label="Les joueurs de la partie">${icone('groupe')}<i>${S.joueurs.length}</i></button><button class="fort continuer ${p ? 'el-pret' : ''}" data-el="pret" aria-pressed="${!!p}"><b>${h(a)}</b><span>${h(b)}</span></button>`; }
   function montrerEtat() { if (!actif()) return; const e = document.querySelector('#el-etat'), et = e && etatJoueurs(); if (e && e.outerHTML !== et && !e.contains(document.activeElement)) e.outerHTML = et; const b = document.querySelector('button.continuer[data-el="pret"]'); if (b) { const [x, y] = texteBouton(); b.children[0].textContent = x; b.children[1].textContent = y; b.setAttribute('aria-pressed', !!moiJ()?.pret); b.classList.toggle('el-pret', !!moiJ()?.pret); } const l = document.querySelector('#el-lignes'); if (l && !l.contains(document.activeElement)) l.innerHTML = lignes(); const d = document.querySelector('#el-duel'); if (d) d.outerHTML = blocDuel(); }
   function blocDuel() {
-    const D = monCoup(); if (!D || !D.avec.length) return ''; const pret = D.d[D.moi], n = noms(D.manque), la = D.avec.filter(j => D.d[j.club]);
+    const D = monCoup(); if (!D || !D.avec.length) return ''; const pret = D.d[D.moi], n = noms(D.manque), la = D.avec.filter(j => D.d[j.club] === sceau);
     return `<div id="el-duel" class="el-duel"><p>${D.autre ? `Tu joues contre <b>${h(D.autre.nom)}</b>.` : `<b>${h(ensemble(D.avec.map(j => j.nom)))}</b> ${D.avec.length > 1 ? 'jouent' : 'joue'} aussi aujourd’hui.`} ${D.manque.length ? pret ? `On attend <b>${h(n)}</b>. ${D.autre ? 'Le match partira' : 'Vos matchs partiront'} tout seul${D.autre ? '' : 's'}.` : la.length ? `${h(ensemble(la.map(j => j.nom)))} ${la.length > 1 ? 'sont prêts' : 'est prêt'}.` : '' : pret ? 'C’est parti.' : 'Il ne manque que toi.'}</p>${pret ? D.manque.length || D.autre ? '' : '<button class="fort" data-jouer>Reprendre le match</button>' : `<button class="fort" data-el="${D.autre ? 'duel' : 'coup'}">Prêt pour le coup d’envoi</button>`}<p class="petit doux">${D.autre ? 'Le match dure cinq minutes, en direct pour vous deux. Pendant le jeu, tu fais tes changements et ta tactique, et tu parles à tes joueurs.' : 'Vos matchs commencent en même temps. La journée se termine quand tout le monde a fini.'}</p></div>`;
   }
   const pageLigne = () => `<h2>Partie en ligne</h2><p>Enregistrée sur le serveur, code ${h(S.code)}. Tu peux fermer la page et revenir quand tu veux.</p><div class="rang"><button class="fort" data-el="joueurs">Voir les joueurs</button><button data-exporter>Exporter une copie</button><button data-accueil>Quitter vers l’accueil</button></div>`;
@@ -482,7 +487,7 @@ function brancher(E) {
   E.fen.addEventListener('close', () => { if (actif()) { sauver(); if (retard) suivre(); } });
   document.addEventListener('visibilitychange', () => { if (!S) { if (!document.hidden && document.querySelector('#el-rappel')) veiller(); return; } if (document.hidden) { if (actif()) envoyer().catch(() => {}); } else suivre(); });
   // Tous les appareils doivent avoir la même version du jeu : dès que le site change, la page se recharge, jamais pendant un match ou une saisie.
-  const version = document.querySelector('meta[name="version-jeu"]')?.content; let verif = 0;
+  let verif = 0;
   async function aJour() {
     if (!version || document.hidden || Date.now() - verif < 20000) return; verif = Date.now();
     try {

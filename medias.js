@@ -281,7 +281,7 @@ racine.Medias = function (c, o) {
         if (!ouvert) { const F = fenetre(etat); if (t - r.t < 60 && F[0] - t < 30) r.fin = F[entier(etat, Math.min(3, F.length))]; else finir(etat, r, 'tombe'); continue; }
         if (r.moi) { const g = G(etat, r.moi); if (!g || g.bloque?.[r.id] || etat.prets[r.id]) { finir(etat, r, 'dementi'); continue; } if (!g.offres.some(x => x.id === r.id && x.club === r.vers)) { g.offres.push({ id: r.id, club: r.vers, prix: r.prix, t }); dire(etat, r.moi, 'transfert', `Offre pour ${j.nom}`, `La rumeur était vraie : ${abrege(r.vers)} propose ${montant(r.prix)}. Réponds vite, sinon l’offre expire.`, { page: 'offres', fiche: r.id, offre: r.vers }); } r.v = 2; r.f = 4; r.x = 1; r.fin = t + 2; r.o = 1; continue; }
         if (faits >= 4) { r.fin = t + 1; continue; }
-        if (!vendable(etat, j) || estHumain(etat, r.vers) || effectif(etat, r.vers).length >= 33 || etat.prets[j.id]) { finir(etat, r, 'tombe'); continue; }
+        if (!vendable(etat, j) || estHumain(etat, r.vers) || effectif(etat, r.vers).length >= 40 || etat.prets[j.id]) { finir(etat, r, 'tombe'); continue; }
         deplacer(etat, j, r.vers, r.prix); faits++;
       } else if (tirage(etat) < .45) { const d = tirage(etat); r.f = borne(r.f + (r.v ? d < .75 ? 1 : 0 : d < .2 ? 1 : d < .75 ? -1 : 0), 1, 4); r.x = entier(etat, 3); r.m = etat.jour; }
     }
