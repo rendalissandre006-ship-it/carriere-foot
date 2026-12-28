@@ -92,9 +92,10 @@ function accueil() {
   const parties = EMPLACEMENTS.map(n => { const t = lire('partie-' + n); let e = null; try { e = t && JSON.parse(t); } catch {} return { n, t, e }; });
   app.innerHTML = `<header class="bande vert"><div class="pile"><h1>Carrière d'entraîneur</h1>
     <p>Dirige un club des cinq grands championnats ou de la Ligue 2 : tactique, entraînement, staff, transferts, prêts, finances, centre de formation et matchs en 2D. Jusqu'à quatre entraîneurs peuvent se passer l'appareil dans la même partie.</p>
+    ${EL ? EL.rappel() : ''}
     <div class="rang">${parties.map(p => p.e ? `<button class="${p.n === +lire('active') ? 'fort' : ''}" data-ouvrir="${p.n}">Partie ${p.n} : ${h((p.e.entraineurs || []).map(x => M.club(x.club).nom).join(', '))}, saison ${h(p.e.saison)}</button>` : '').join('')}
     <button data-importer>Importer une partie</button>${EL ? '<button data-el="ouvrir">Jouer en ligne à plusieurs</button>' : ''}</div></div></header>
-  <main class="bande"><div class="pile"><h2>Nouvelle carrière</h2>
+  <main class="bande"><div class="pile"><h2>${EL ? 'Nouvelle carrière en solo' : 'Nouvelle carrière'}</h2>
     <div class="rang bas">${b.noms.map((n, i) => `<label>Entraîneur ${i + 1}<input id="nom${i}" data-nom="${i}" value="${h(n)}" maxlength="24"></label>`).join('')}
       ${b.noms.length < 4 ? '<button data-plus>Ajouter un entraîneur</button>' : ''}${b.noms.length > 1 ? '<button data-moins>Retirer le dernier</button>' : ''}</div>
     ${b.noms.length > 1 ? `<div class="rang">${b.noms.map((n, i) => `<button data-actif="${i}" ${i === b.actif ? 'class="fort"' : ''}>${h(n)} : ${b.clubs[i] ? nomClub(b.clubs[i]) : 'à choisir'}</button>`).join('')}</div>` : ''}
@@ -348,7 +349,7 @@ function pageAccueil() {
   const g = monG(), cid = monClub(), l = monEffectif(), abs = l.filter(absent), x = etat.termine ? null : M.prochainMatch(etat, cid), e = coach(), k = K.niveau(etat, e), nl = g.messages.filter(m => !m.lu).length, pts = K.points(etat, e), nf = Med.nouveaux(etat, cid);
   const libres = 2 + g.infra.recrutement - g.missions.length, murs = g.jeunes.filter(j => j.r >= 62).length, v = vedettes(), iv = Math.min(vue.vedette || 0, Math.max(0, v.length - 1)), star = v[iv], niveaux = Object.values(g.infra), nm = niveaux.reduce((a, b) => a + b, 0) / niveaux.length;
   const jour = M.aJouer(etat).find(x => x.ligne.includes(cid)), cp = jour && Pr.mode(etat, cid) === 'moi' && Pr.avant(etat, cid, jour), ne = Ves.nouveaux(etat, cid), av = Ves.conseil(etat, cid), derby = Der.possible(etat, cid), pv = Prm.mode(etat, cid) === 'moi' && Prm.possible(etat, cid), lettres = g.messages.filter(m => !m.clause && aRepondre(m)), paye = g.messages.find(m => m.clause && aRepondre(m)), taches = [Sta.aJouer(etat, cid) && ['stages', 'sifflet', 'Match amical aujourd’hui', 1], Sta.ouverte(etat, cid) && !Sta.adjoint(etat, cid) && ['stages', 'valise', Sta.ouverte(etat, cid) === 'ete' ? 'Préparer le stage d’été' : 'Préparer le stage d’hiver', 1], Sel.aJouer(etat, e) && ['selections', 'echarpe', 'Match de ta sélection', 1], g.ult && ['direction', 'sifflet', `Ultimatum : ${Math.max(0, g.ult.but - g.ult.pts)} points à prendre`, g.ult.n], g.courtise && ['@offre', 'contrat', 'Un club te veut', 1], paye && ['messages', 'mallette', 'Clause payée !', 1, paye.n], derby && ['@derby', 'flamme', `Préparer ${derby.nom ? derby.le : 'le match'}`, 1], pv && pv.p >= 4.5 && ['@prime', 'argent', 'Promettre une prime', 1], lettres.length && ['messages', 'bulle', lettres.length > 1 ? 'Réponses à donner' : lettres[0].agent ? 'Un agent attend ta réponse' : lettres[0].regle ? 'Une faute à régler' : 'Un joueur attend ta réponse', lettres.length, lettres[0].n], cp && !cp.fait && ['match', 'micro', 'Conférence de presse', 1], (ne || av.k) && ['equipe', 'groupe', ne ? 'Messages de l’équipe' : 'Écrire à l’équipe', ne], g.offresSponsor.length && ['maillots', 'contrat', 'Choisir un partenaire', g.offresSponsor.length], g.offres.length && ['offres', 'echange', g.offres.length > 1 ? 'Offres de transfert' : 'Offre de transfert', g.offres.length], pts && ['carriere', 'etoile', 'Points à placer', pts], abs.length && ['medical', 'soin', 'Joueurs absents', abs.length], ['suivis', 'jumelles', libres > 0 ? 'Envoyer un recruteur' : 'Recruteurs en mission', 0], ['jeunes', 'jeunes', 'Équipe de jeunes', murs], ['entrainement', 'chrono', 'Entraînement', 0], etat.jour < 40 && !G.maillots.presente(etat, cid) && ['maillots', 'crayon', 'Dessiner le maillot', 0]].filter(Boolean);
-  return `<div class="taches" aria-label="Tâches">${taches.map(t => `<button ${t[0] === '@offre' ? 'data-voiroffre' : t[0] === '@derby' ? 'data-derby' : t[0] === '@prime' ? 'data-prime' : t[4] ? `data-message="${t[4]}"` : `data-page="${t[0]}"`}>${icone(t[1])}<span>${t[2]}</span>${t[3] ? `<i class="pastille">${t[3]}</i>` : ''}</button>`).join('')}</div>
+  return `${EL ? EL.actif() ? EL.etatJoueurs() : EL.rappel() : ''}<div class="taches" aria-label="Tâches">${taches.map(t => `<button ${t[0] === '@offre' ? 'data-voiroffre' : t[0] === '@derby' ? 'data-derby' : t[0] === '@prime' ? 'data-prime' : t[4] ? `data-message="${t[4]}"` : `data-page="${t[0]}"`}>${icone(t[1])}<span>${t[2]}</span>${t[3] ? `<i class="pastille">${t[3]}</i>` : ''}</button>`).join('')}</div>
   ${etat.saison === 1 && etat.jour < 0 ? `<section class="panneau guide"><p>${EL?.actif() ? "<b>Règle ton équipe, puis appuie sur Je suis prêt.</b> Les jours passent jusqu’au prochain match quand tous les joueurs sont prêts." : "<b>Pour commencer, appuie sur Continuer.</b> Les jours avancent et le jeu s’arrête quand tu as un match ou un message."}</p><button data-aide>Comment jouer</button></section>` : ''}
   <div class="bord">
   ${carteProchain(x)}
@@ -668,11 +669,32 @@ function confsApres(m, fin) {
 }
 
 /* ----- Match en direct ----- */
-const OCCASIONS = ['frappe juste à côté', 'voit son tir repoussé par le gardien', 'trouve le poteau', 'tire au-dessus'];
+const OCCASIONS = { '': ['frappe juste à côté', 'voit son tir repoussé par le gardien', 'trouve le poteau', 'tire au-dessus'], pen: ['manque son penalty, juste à côté', 'voit son penalty arrêté par le gardien', 'tire son penalty sur le poteau', 'tire son penalty au-dessus'], cf: ['tire son coup franc juste à côté', 'voit son coup franc repoussé par le gardien', 'trouve le poteau sur coup franc', 'tire son coup franc au-dessus'] };
+/* Actions en 3D : une seule image 3D pour tout le jeu, préparée au premier match. Le bouton « 3D » les montre ou les cache. */
+let trois = null; const veut3d = () => { const v = lire('actions3d'); return v ? v === '1' : !immobile(); };
+function mettre3d() {
+  const d = direct; if (!d?.t2d) return; const T = d.t2d; T.genre = e => M.actionDe(etat, d.m, e).g; T.metres = e => { const x = M.actionDe(etat, d.m, e).d; return x && Math.min(x, 32); };
+  if (!veut3d()) { T.trois = null; if (trois) trois.montrer(null); etiquette3d(); return; }
+  if (!trois) { trois = new Scene3D(); trois.toile.addEventListener('click', () => direct?.t2d?.passer3d()); } T.trois = trois; $('.ecran').insertBefore(trois.toile, $('#derniere')); trois.toile.hidden = true; if (!$('#titre3d')) trois.toile.insertAdjacentHTML('afterend', '<p id="titre3d" hidden></p>');
+  // La préparation occupe l'appareil un court instant : elle attend la fin de l'affiche d'un derby.
+  new Promise(r => setTimeout(r, !trois.r && d.m.derby && !d.m.minute ? 2000 : 0)).then(() => trois.preparer()).then(ok => { if (!ok && direct === d) { T.trois = null; if (!d.dit3d) { d.dit3d = 1; dire('Les actions en 3D ne marchent pas sur cet appareil. Elles restent vues du dessus.'); } } });
+}
+const RATES3D = ['À côté', 'Arrêt du gardien', 'Poteau', 'Au-dessus'];
+// Nom de l'action, en haut de l'image. Le résultat n'apparaît que quand le ballon a fini sa course.
+function etiquette3d() {
+  const z = $('#titre3d'); if (!z) return; const T = direct.t2d, x = T.scene?.plan ? T.scene : T.fete?.plan ? T.fete : null, vu = x && trois && !trois.toile.hidden; if (z.hidden !== !vu) z.hidden = !vu; if (!vu) { z.dataset.e = ''; return; }
+  const P = x.plan, fin = x === T.fete, e = P.cle + fin; if (z.dataset.e === e) return; z.dataset.e = e; const k = M.club(direct.m[x.cote].club), quoi = P.seance ? 'Tir au but' : P.genre === 'pen' ? 'Penalty' : P.genre === 'cf' ? `Coup franc, ${P.metres} m` : 'Occasion';
+  z.innerHTML = `<b>${fin ? P.but ? P.seance ? 'Marqué' : 'But !' : RATES3D[P.v] : quoi}</b><span>${h(x.e.joueur ? P.nom : k.court || k.nom)}${x.e.joueur ? `, ${h(k.court || k.nom)}` : ''}</span>${!fin && (direct.nb3d = (direct.nb3d || 0) + 1) < 3 ? '<small>Touche l’image pour passer</small>' : ''}`; z.className = fin ? P.but ? 'oui' : 'non' : '';
+}
+function dessinerMatch() {
+  const T = direct.t2d, x = T.scene?.plan ? T.scene : T.fete?.plan ? T.fete : null;
+  const vu = !!T.trois && T.trois.montrer(x?.plan, x?.t3, () => { const a = x.cote, b = T.autre(a), num = (c, f) => T.equipe(c).filter(f).map(p => p.num); return { att: T.tenues[a], def: T.tenues[b], ga: b === 'dom' ? '#f59e0b' : '#22b8cf', tireur: x.tireur, numA: num(a, p => p.i > 4 && p !== x.tireur), numD: num(b, p => p.i) }; });
+  etiquette3d(); if (!vu) T.dessiner();
+}
 function phrase(e) {
   const k = direct.m[e.cote]?.club, maj = t => t[0].toUpperCase() + t.slice(1);
-  if (e.type === 'but') return `But pour ${Sel.code(k) ? h(Sel.le(Sel.code(k))) : nomClub(k)}&nbsp;! ${maj(nomJoueur(e.joueur))}${e.pen ? ', sur penalty' : e.passe ? ', sur une passe de ' + nomJoueur(e.passe) : ''}`;
-  if (e.type === 'occasion') return `${maj(nomJoueur(e.joueur))} (${h(M.club(k).court)}) ${OCCASIONS[e.v]}`;
+  if (e.type === 'but') return `But pour ${Sel.code(k) ? h(Sel.le(Sel.code(k))) : nomClub(k)}&nbsp;! ${maj(nomJoueur(e.joueur))}${e.pen ? ', sur penalty' : M.actionDe(etat, direct.m, e).g === 'cf' ? ', sur coup franc' : e.passe ? ', sur une passe de ' + nomJoueur(e.passe) : ''}`;
+  if (e.type === 'occasion') return `${maj(nomJoueur(e.joueur))} (${h(M.club(k).court)}) ${OCCASIONS[M.actionDe(etat, direct.m, e).g][e.v]}`;
   if (e.type === 'jaune') return `Carton jaune : ${nomJoueur(e.joueur)} (${h(M.club(k).court)})`;
   if (e.type === 'rouge') return `Carton rouge : ${nomJoueur(e.joueur)} (${h(M.club(k).court)}) est expulsé`;
   if (e.type === 'changement') return `${h(M.club(k).court)} : ${nomJoueur(e.joueur)} remplace ${nomJoueur(e.sort)}`;
@@ -686,7 +708,7 @@ function equipes2d(m) {
 function lancerDirect(duel) {
   const x = M.aJouer(etat).find(x => x.ligne.includes(monClub())); if (!x) return;
   confsAdjoint(x); const m = M.commencer(etat, x); direct = { x, m, vue: 'match', autres: EL?.actif() ? EL.autres(x) : M.jouerAutres(etat, x), vitesse: 1, mode: lire('mode2d') || 'forts', pause: true, mi: false, acc: 0, file: [], vus: [], score: [0, 0], stats: null, dit: {} }; if (duel) { direct.duel = duel.ouvrir(m, voirDuel); if (direct.mode !== 'texte') direct.mode = 'entier'; }
-  $('#info').textContent = ''; scrollTo(0, 0); dessinerDirect(); direct.t2d = new Match2D($('#pelouse'), equipes2d(m), !!m.derby); direct.t2d.possession(m.possession); photoStats(); direct.avant = performance.now(); direct.image = requestAnimationFrame(image2d);
+  $('#info').textContent = ''; scrollTo(0, 0); dessinerDirect(); direct.t2d = new Match2D($('#pelouse'), equipes2d(m), !!m.derby); mettre3d(); direct.t2d.possession(m.possession); photoStats(); direct.avant = performance.now(); direct.image = requestAnimationFrame(image2d);
   afficheDerby(m, () => causeries(m, 'avant', () => { direct.pause = false; majDirect(); Gui.regarder(); }));
 }
 const coupEnvoi = m => `Coup d’envoi${m.derby ? ' ' + h(m.derby.du) : ''}.`;
@@ -751,8 +773,8 @@ function voirDuel(quoi, cote, r) {
 function agirDuel(a) { const d = direct; if (d.finVu || d.m.fin) return; d.duel.agir(a); if (d.t2d.occupe || d.file.length) dire('C’est noté, à la fin de l’action.'); }
 function avancerDuel(dt) {
   const d = direct, T = d.t2d, X = d.duel, H = $('#el-horloge'); EL.battre(); if (d.finVu) { X.pas(); return; } if (H && !d.finVu) { const t = X.montre(); if (H.textContent !== t) H.textContent = t; }
-  if (T.occupe) { T.avancer(dt); if (d.sale) majDirect(); return; }
-  if (d.file.length) { const e = d.file.shift(); if (['but', 'occasion'].includes(e.type) && d.mode !== 'texte' && !X.vieux(e.min)) T.jouer(e, x => reveler(x)); else reveler(e); if (d.sale) majDirect(); return; }
+  if (T.occupe) { if (T.en3d && X.maintenant() - X.heure(d.m.minute) > 30000) T.passer3d(); T.avancer(dt); if (d.sale) majDirect(); return; }
+  if (d.file.length) { const e = d.file.shift(); if (['but', 'occasion'].includes(e.type) && d.mode !== 'texte' && !X.vieux(e.min, e.type === 'but')) T.jouer(e, x => reveler(x)); else reveler(e); if (d.sale) majDirect(); return; }
   if (d.sale) { photoStats(); majDirect(); }
   if (d.m.fin) { d.finVu = true; d.vue = 'apercu'; if (parole) { parole = null; fen.close(); } photoStats(); majDirect(); return EL.ouvrirFace(); }
   d.acc += dt; if (!X.pause() && X.maintenant() > 0) T.avancer(dt);
@@ -762,19 +784,24 @@ function avancerDuel(dt) {
 function image2d(t) {
   const d = direct; if (!d) return; d.image = requestAnimationFrame(image2d); const dt = Math.min(.06, (t - d.avant) / 1000); d.avant = t; if (!d.t2d) return;
   if (!d.pause && (!d.finVu || d.duel && !d.duel.tension.issue)) d.duel ? avancerDuel(dt) : avancerDirect(dt * TEMPO[d.vitesse]);
-  if (d.mode !== 'texte') d.t2d.dessiner();
+  if (d.mode !== 'texte') dessinerMatch();
 }
 function reveler(e) { const d = direct; d.vus.push(e); if (e.type === 'but') d.score[e.cote === 'dom' ? 0 : 1]++; if (['changement', 'rouge'].includes(e.type)) d.t2d.placer(equipes2d(d.m)); d.sale = true; }
 function avancerDirect(dt) {
   const d = direct, T = d.t2d;
-  if (T.occupe) { T.avancer(dt); if (d.sale) majDirect(); return; }
-  if (d.file.length) { const e = d.file.shift(); if (['but', 'occasion'].includes(e.type) && d.mode !== 'texte' && (e.type === 'but' || d.mode === 'entier' || e.v === 1 || e.v === 2)) T.jouer(e, x => reveler(x)); else reveler(e); if (d.sale) majDirect(); return; }
+  if (T.occupe) { T.avancer(T.en3d ? dt / TEMPO[d.vitesse] * [1, 1.4, 2.2][d.vitesse - 1] : dt); if (d.sale) majDirect(); return; }
+  if (d.file.length) { const e = d.file.shift(); if (['but', 'occasion'].includes(e.type) && d.mode !== 'texte' && (e.type === 'but' || d.mode === 'entier' || T.trois || e.v === 1 || e.v === 2)) T.jouer(e, x => reveler(x)); else reveler(e); if (d.sale) majDirect(); return; }
   if (d.sale) { photoStats(); majDirect(); }
+  if (d.m.fin && d.m.tab && T.trois?.pret && d.mode !== 'texte') { // tirs au but : un par un
+    d.seance ??= { l: M.seanceDe(etat, d.m), s: [0, 0] }; const e = d.seance.l.shift(); if (e) { T.jouer(e, () => { if (e.type === 'but') d.seance.s[+(e.cote === 'ext')]++; d.sale = true; }); return majDirect(); }
+  }
   if (d.m.fin) { d.finVu = true; d.vue = 'apercu'; photoStats(); return majDirect(); }
   if (d.m.minute === 45 && !d.mi) { d.mi = d.pause = true; d.vue = 'apercu'; Ves.mitemps(etat, d.m); photoStats(); majDirect(); return causeries(d.m, 'mi', reprise); }
   T.avancer(d.mode === 'entier' ? dt : dt * 1.5); d.acc += dt; const duree = d.mode === 'entier' ? 2.2 : d.mode === 'forts' ? .22 : .5;
   if (d.acc >= duree) { d.acc = 0; d.file.push(...M.minute(etat, d.m)); T.possession(d.m.possession); if (!d.file.some(e => e.type === 'but')) photoStats(); majDirect(); }
 }
+// Montre ou cache les scènes 3D, à tout moment du match.
+const bouton3d = () => direct.mode === 'texte' ? '' : `<button data-actions3d aria-pressed="${veut3d()}" aria-label="Voir les actions en 3D">${veut3d() ? '3D : oui' : '3D : non'}</button>`;
 function dessinerDirect() {
   const m = direct.m, k = [M.club(m.dom.club), M.club(m.ext.club)];
   app.innerHTML = `<main class="jour" data-vue="${direct.vue}"><header class="bandeau"><b id="temps"></b><i class="trait" style="background:${k[0].couleurs[0]}"></i><b>${h(k[0].court || k[0].nom)}</b><span class="score" id="score"></span><b>${h(k[1].court || k[1].nom)}</b><i class="trait" style="background:${k[1].couleurs[0]}"></i><span class="petit doux titre">${m.derby ? etiqRival(m.derby) : ''}${h(direct.x.titre)}</span><div id="tetecmd"></div></header>
@@ -788,7 +815,7 @@ const anneauStat = (n, a, b, c, f = x => x) => { const p = a + b ? a / (a + b) *
 function couleursMatch(m) { const a = M.club(m.dom.club).couleurs, b = M.club(m.ext.club).couleurs, rgb = c => [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16)), d = (x, y) => rgb(x).reduce((t, v, i) => t + Math.abs(v - rgb(y)[i]), 0), v = c => clarte(c) < 45 ? '#5d6b80' : c, x = v(a[0]); return [x, [b[0], b[1], '#e8eef7', '#19c795'].map(v).find(c => d(c, x) > 150)]; }
 function majDirect() {
   const d = direct, m = d.m; d.sale = false; if (!$('#score')) return; $('#score').textContent = d.score.join(' - ');
-  $('#temps').textContent = d.finVu ? (m.tab ? 'Tirs au but ' + m.tab.join(' - ') : 'Terminé') : (d.pause || d.duel?.pause()) && m.minute === 45 ? 'Mi-temps' : (m.minute || 1) + "'";
+  $('#temps').textContent = d.finVu ? (m.tab ? 'Tirs au but ' + m.tab.join(' - ') : 'Terminé') : d.seance ? 'Tirs au but ' + d.seance.s.join(' - ') : (d.pause || d.duel?.pause()) && m.minute === 45 ? 'Mi-temps' : (m.minute || 1) + "'";
   $('.jour').dataset.vue = d.vue; for (const b of document.querySelectorAll('.outils button')) b.setAttribute('aria-pressed', b.dataset.vue === d.vue);
   const s = d.stats, c = d.couleurs ??= couleursMatch(m), v2 = n => n.toFixed(2).replace('.', ',');
   if (s && d.vue === 'stats') { const v = (n, a, b, f = x => x) => `<div class="stat"><b>${f(a)}</b><span>${n}</span><b>${f(b)}</b><div class="duelbarre" style="background:${c[1]}"><i style="width:${a + b ? a / (a + b) * 100 : 50}%;background:${c[0]}"></i></div></div>`; $('#stats').innerHTML = `<h2>Statistiques</h2>` + v('Possession', s.pos, 100 - s.pos, n => n + ' %') + v('Tirs', s.dom.tirs, s.ext.tirs) + v('Tirs cadrés', s.dom.cadres, s.ext.cadres) + v('Buts attendus', s.dom.xg, s.ext.xg, v2) + v('Corners', s.dom.corners, s.ext.corners) + v('Fautes', s.dom.fautes, s.ext.fautes) + v('Cartons jaunes', s.dom.jaunes, s.ext.jaunes) + v('Cartons rouges', s.dom.exclus, s.ext.exclus); }
@@ -802,9 +829,9 @@ function majDirect() {
   if (d.vue === 'notes') { const N = M.notesMatch(etat, m); $('#notes').innerHTML = `<h2>Notes des joueurs</h2><div class="deux">${['dom', 'ext'].filter(q => !M.club(m[q].club).exterieur).map(q => { const l = M.effectif(etat, m[q].club).filter(j => N[j.id]); return l.length ? `<div><h3>${nomClub(m[q].club)}</h3><div class="liste">${l.sort((a, b) => N[b.id] - N[a.id]).map(j => `<div><span class="corps"><span class="poste p${j.poste}">${j.poste}</span> <b>${h(j.nom)}</b></span><b class="${N[j.id] >= 7 ? 'bien' : N[j.id] < 5.8 ? 'mal' : ''}">${N[j.id].toFixed(1).replace('.', ',')}</b></div>`).join('')}</div></div>` : ''; }).join('')}</div>`; }
   if (d.vue === 'scores') { const min = d.finVu ? 200 : m.minute, sc = d.autres.map(a => [0, 1].map(i => a.buts.filter(b => b[1] === i && b[0] <= min).length)); $('#ailleurs').innerHTML = `<h2>Autres scores</h2>${d.autres.map((a, i) => `<div class="${a.buts.some(b => b[0] <= min && b[0] > min - 4) ? 'chaud' : ''}"><span>${nomClub(a.clubs[0])}</span><b>${sc[i].join(' - ')}</b><span>${nomClub(a.clubs[1])}</span></div>`).join('') || '<p class="doux">Pas d’autre match de cette compétition en ce moment.</p>'}`; }
   const der = d.vus[d.vus.length - 1]; $('#derniere').innerHTML = der ? `<b>${der.min}'</b> ${phrase(der)}` : coupEnvoi(m); $('#derniere').className = der?.type || '';
-  const e = [d.finVu, d.pause, d.vitesse, d.mode, d.vue].join(); if ($('#commandes').dataset.e !== e) { $('#commandes').dataset.e = e; $('.ecran').classList.toggle('sansimage', d.mode === 'texte');
+  const e = [d.finVu, d.pause, d.vitesse, d.mode, d.vue, veut3d()].join(); if ($('#commandes').dataset.e !== e) { $('#commandes').dataset.e = e; $('.ecran').classList.toggle('sansimage', d.mode === 'texte');
     $('#tetecmd').innerHTML = d.finVu ? d.duel && !d.duel.tension.issue ? '' : '<button class="fort" data-fini>Continuer</button>' : d.duel ? `<b id="el-horloge" role="timer" aria-label="Temps restant">${d.duel.montre()}</b>` : `<button class="fort" data-pause aria-label="${d.pause ? 'Reprendre' : 'Pause'}">${icone(d.pause ? 'lecture' : 'pause')}<span>${d.pause ? 'Reprendre' : 'Pause'}</span></button>`;
-    $('#commandes').innerHTML = d.finVu ? '' : d.duel ? `<div class="choix" role="group" aria-label="Affichage">${[['entier', 'Match en 2D'], ['texte', 'Texte seul']].map(([k, n]) => `<button data-mode="${k}" aria-pressed="${d.mode === k}">${n}</button>`).join('')}</div>` : `<div class="choix" role="group" aria-label="Vitesse">${[1, 2, 3].map(v => `<button data-vitesse="${v}" aria-pressed="${d.vitesse === v}">x${TEMPO[v]}</button>`).join('')}</div><div class="choix" role="group" aria-label="Affichage">${[['forts', 'Temps forts'], ['entier', 'Match entier'], ['texte', 'Texte seul']].map(([k, n]) => `<button data-mode="${k}" aria-pressed="${d.mode === k}">${n}</button>`).join('')}</div><button data-boutfin>Aller à la fin</button>`;
+    $('#commandes').innerHTML = d.finVu ? '' : d.duel ? `<div class="choix" role="group" aria-label="Affichage">${[['entier', 'Match entier'], ['texte', 'Texte seul']].map(([k, n]) => `<button data-mode="${k}" aria-pressed="${d.mode === k}">${n}</button>`).join('')}</div>${bouton3d()}` : `<div class="choix" role="group" aria-label="Vitesse">${[1, 2, 3].map(v => `<button data-vitesse="${v}" aria-pressed="${d.vitesse === v}">x${TEMPO[v]}</button>`).join('')}</div><div class="choix" role="group" aria-label="Affichage">${[['forts', 'Temps forts'], ['entier', 'Match entier'], ['texte', 'Texte seul']].map(([k, n]) => `<button data-mode="${k}" aria-pressed="${d.mode === k}">${n}</button>`).join('')}</div>${bouton3d()}<button data-boutfin>Aller à la fin</button>`;
     banc(); }
 }
 // Changements pendant le match : on touche le joueur qui sort et celui qui entre, dans l'ordre qu'on veut, ou on glisse une carte sur l'autre.
@@ -1490,7 +1517,7 @@ function lancerSelection() { lancerSimple(Sel.aJouer(etat, coach())); }
 // Un match sans causerie ni conférence : sélection ou match amical.
 function lancerSimple(x) {
   if (!x) return dire('Ce match est déjà joué.'); const m = M.commencer(etat, x); direct = { x, m, vue: 'match', autres: [], vitesse: 1, mode: lire('mode2d') || 'forts', pause: false, mi: false, acc: 0, file: [], vus: [], score: [0, 0], stats: null, dit: {} };
-  $('#info').textContent = ''; scrollTo(0, 0); dessinerDirect(); direct.t2d = new Match2D($('#pelouse'), equipes2d(m), false); direct.t2d.possession(m.possession); photoStats(); direct.avant = performance.now(); direct.image = requestAnimationFrame(image2d); majDirect();
+  $('#info').textContent = ''; scrollTo(0, 0); dessinerDirect(); direct.t2d = new Match2D($('#pelouse'), equipes2d(m), false); mettre3d(); direct.t2d.possession(m.possession); photoStats(); direct.avant = performance.now(); direct.image = requestAnimationFrame(image2d); majDirect();
 }
 function finSelection(m, x) { M.terminer(etat, x, m); if (direct) cancelAnimationFrame(direct.image); direct = null; vue.sel = etat.termine ? 'resultats' : 'equipe'; if (x.m.T) vue.selcomp = x.m.T.id; aller('selections', true); sauver(); dessiner(); }
 // Échange deux joueurs de la liste : deux titulaires, ou un titulaire et un remplaçant.
@@ -1713,6 +1740,7 @@ document.addEventListener('click', async ev => {
     if (d.vue) { direct.vue = d.vue; if (d.vue === 'tactique' && !direct.finVu && !direct.duel) direct.pause = true; majDirect(); }
     if ('pause' in d) { direct.pause = !direct.pause; if (!direct.pause) direct.vue = 'match'; majDirect(); }
     if (d.vitesse) { direct.vitesse = +d.vitesse; majDirect(); }
+    if ('actions3d' in d) { poser('actions3d', veut3d() ? '0' : '1'); mettre3d(); majDirect(); dire(veut3d() ? 'Les occasions, coups francs et penaltys passent en 3D.' : 'Les actions restent vues du dessus.'); }
     if (d.mode) { direct.mode = d.mode; if (!direct.duel) poser('mode2d', d.mode); majDirect(); }
     if ('boutfin' in d) { menerAuBout(m); direct.t2d.scene = direct.t2d.fete = null; direct.file = []; direct.vus = [...direct.vus.filter(e => e.type === 'texte'), ...m.evenements].sort((a, b) => a.min - b.min); direct.score = [m.dom.buts, m.ext.buts]; direct.pause = false; direct.finVu = true; direct.vue = 'apercu'; photoStats(); majDirect(); }
     if ('fini' in d && direct.x.selection) return finSelection(m, direct.x);
@@ -1842,5 +1870,5 @@ EL = globalThis.EnLigne?.brancher({ M, K, h, app, fen, LIGUES, lire, poser, dire
   quitterMatch: () => { if (direct) cancelAnimationFrame(direct.image); direct = parole = conf = null; if (fen.open) fen.close(); },
   remplacer: (e, i, neuf) => { etat = e; emplacement = null; moi = i; if (neuf) { vue.comp = vue.club = vue.journee = vue.tour = vue.futurs = null; passe.length = 0; const r = etat.resultats; derniers = r ? { titre: 'Résultats du ' + dateLe(r.j, { day: 'numeric', month: 'long' }), blocs: r.blocs.slice().sort((a, b) => b.l.some(m => m.includes(monClub())) - a.l.some(m => m.includes(monClub()))) } : null; } else redessiner(); },
   arriver: () => { if (fen.open) fen.close(); page = etat.termine || mesMatchs().some(x => x.ligne.includes(monClub())) ? 'match' : 'accueil'; menuOuvert = false; scrollTo(0, 0); dessiner(); if (page !== 'match' || etat.termine) feter(); } }) || null;
-photosPretes.then(() => { if (EL?.invitation()) return; if (json) ouvrir(+active, json, true); else accueil(); });
+photosPretes.then(() => { if (EL?.invitation() || EL?.retour()) return; if (json) ouvrir(+active, json, true); else accueil(); });
 }

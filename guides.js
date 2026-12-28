@@ -73,6 +73,7 @@ const GUIDES = {
     ['#tetecmd', 'Lance et arrête', 'Touche ici pour commencer, puis pour mettre le match en pause.'],
     ['.outils [data-vue=tactique]', 'Fais des changements', 'Fais entrer un joueur reposé ou change de tactique. Le match se met en pause pendant que tu choisis.'],
     ['#commandes', 'Choisis la vitesse', 'Tu peux accélérer, voir seulement les temps forts, ou aller directement à la fin.'],
+    ['#commandes [data-actions3d]', 'Les actions en 3D', 'Les occasions, coups francs et penaltys se voient en 3D. Touche ce bouton pour rester vu du dessus.'],
   ]],
   effectif: ['Ton équipe', [
     ['.page table .joueur|table .joueur', 'Tes joueurs', 'Touche un nom pour ouvrir sa fiche : tu peux lui parler, prolonger son contrat ou le vendre.'],

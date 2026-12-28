@@ -44,30 +44,45 @@ class Match2D {
   jouer(e, fini) {
     const eq = this.equipe(e.cote), tireur = eq.find(p => p.id === e.joueur) || eq.filter(p => p.i)[eq.length - 2], passeur = e.passe ? eq.find(p => p.id === e.passe && p !== tireur) : null;
     if (!tireur) return fini(e);
+    const genre = e.pen ? 'pen' : this.genre?.(e) || '', arret = genre === 'pen' ? { u: 94, v: 34 } : genre ? { u: 81 + Math.random() * 3, v: hasard(24, 44) } : null;
     const lateral = hasard(-1, 1), s = this.scene = { e, fini, tireur, cote: e.cote, t: 0, etape: 0, ordre: [], finU: hasard(86, 97), finV: borne(34 + lateral * 11, 20, 48) };
-    if (e.pen) { s.pen = true; this.pos = e.cote; this.vol = null; this.porteur = tireur; const m = this.monde(e.cote, 94, 34); this.balle = { ...m, z: 0 }; s.finU = 93; s.finV = 34; this.attente = 2.1; return; }
+    s.genre = genre; if (arret) { s.pen = arret; this.pos = e.cote; this.vol = null; this.porteur = tireur; const m = this.monde(e.cote, arret.u, arret.v); this.balle = { ...m, z: 0 }; s.finU = arret.u - 1; s.finV = arret.v; this.attente = this.trois?.pret ? .9 : 2.1; return; }
     const libres = eq.filter(p => p.i && p !== tireur && p !== passeur).sort((a, b) => dist(a, this.balle) - dist(b, this.balle));
     s.ordre = [...(passeur && Math.random() < .5 ? [libres[Math.floor(Math.random() * 3)]] : libres.slice(1, 2 + Math.floor(Math.random() * 2))), passeur, tireur].filter(Boolean);
     if (this.pos !== e.cote || !this.porteur || !eq.includes(this.porteur)) { const r = libres[0] || tireur; this.pos = e.cote; this.passer(r, 20); }
+    if (this.trois?.pret && s.ordre.length > 2) s.ordre = s.ordre.slice(-2); // la suite se voit en 3D : construction plus courte
     if (this.porteur) this.attente = Math.min(this.attente, .5);
   }
+  get en3d() { return !!(this.scene?.plan || this.fete?.plan); }
+  // Touche l'écran pendant une scène 3D : on passe directement à la suite.
+  passer3d() { const x = this.scene?.plan ? this.scene : this.fete?.plan ? this.fete : null; if (x) x.t3 = x.plan.fin; }
   get occupe() { return !!(this.scene || this.fete); }
   passer(p, v = 17, haut = 0) { const d = Math.max(.12, dist(this.balle, p) / v); this.vol = { dx: this.balle.x, dy: this.balle.y, vers: p, t: 0, d, haut: haut || (dist(this.balle, p) > 26 ? 1 : .1) }; this.porteur = null; }
   tirer() {
+    if (this.trois?.pret) { const s = this.scene, e = s.e, g = this.equipe(this.autre(s.cote)); s.plan = racine.Scene3D.plan({ cle: [e.min, e.cote, e.joueur, e.type, e.v, e.n].join('|'), genre: s.genre, but: e.type === 'but', v: e.v, metres: this.metres?.(e), passe: e.passe, seance: e.seance }); s.t3 = 0; s.tir = true; s.plan.nom = s.tireur.nom; s.plan.num = s.tireur.num; return; }
     const s = this.scene, e = s.e, cote = s.cote, sens = Math.random() < .5 ? 1 : -1; let u = L + 1.2, v = 34 + sens * hasard(1.2, 3.2), haut = .25;
     if (e.type === 'occasion') { if (e.v === 0) { v = 34 + sens * hasard(5, 7.5); u = L + 2; } if (e.v === 1) { u = L - 3.4; v = 34 + sens * hasard(.6, 2.6); } if (e.v === 2) { u = L - .2; v = 34 + sens * 3.66; } if (e.v === 3) { u = L + 3; haut = 1.3; } }
     const m = this.monde(cote, u, v), d = dist(this.balle, m) / 27; this.vol = { dx: this.balle.x, dy: this.balle.y, point: m, t: 0, d, haut, tir: true }; this.porteur = null; s.tir = true;
     const g = this.equipe(this.autre(cote)).find(p => p.i === 0); if (g) { const but = this.monde(cote, L - 2.6, 34 + (e.v === 1 && e.type === 'occasion' ? 1 : .55) * (v - 34)); g.plonge = { ...but, t: .9 }; }
   }
   conclure() {
-    const s = this.scene, e = s.e, cote = s.cote, adv = this.autre(cote); this.scene = null; s.fini(e);
-    if (e.type === 'but') { this.fete = { t: 2.6, qui: s.tireur, cote }; this.eclat = 1; return; }
+    const s = this.scene, e = s.e, cote = s.cote; this.scene = null; s.fini(e);
+    if (s.plan) { this.fete = { t: 0, plan: s.plan, t3: s.t3, e, tireur: s.tireur, qui: s.tireur, cote }; return; }
+    this.suites(e, s.tireur, cote);
+  }
+  // Après l'action : la joie du buteur, ou la relance de l'adversaire.
+  suites(e, tireur, cote) {
+    const adv = this.autre(cote);
+    if (e.type === 'but') { this.fete = { t: 2.6, qui: tireur, cote }; this.eclat = 1; return; }
     const g = this.equipe(adv).find(p => p.i === 0); this.pos = adv; this.attente = 1.2;
     if (e.v === 2) { const d = this.equipe(adv).filter(p => p.i).sort((a, b) => dist(a, this.balle) - dist(b, this.balle))[0]; if (d) this.passer(d, 12); }
     else if (g) { this.porteur = g; this.balle.z = 0; }
   }
   avancer(dt) { while (dt > 0) { const p = Math.min(dt, .04); this.pas(p); dt -= p; } }
   pas(dt) {
+    // Scène 3D : le terrain vu du dessus attend, seul le temps de la scène avance.
+    if (this.scene?.plan) { const s = this.scene; s.t3 += dt; if (s.t3 >= s.plan.T1) this.conclure(); return; }
+    if (this.fete?.plan) { const f = this.fete; f.t3 += dt; if (f.t3 < f.plan.fin) return; this.fete = null; if (f.e.seance) return; if (f.e.type === 'but') this.fete = { t: 0, qui: f.qui, cote: f.cote }; else { const m = this.monde(f.cote, L - 3, 34); this.balle = { ...m, z: 0 }; this.vol = null; this.suites(f.e, f.tireur, f.cote); } }
     this.temps += dt; if (this.eclat) this.eclat = Math.max(0, this.eclat - dt * .8);
     if (this.fete) { this.fete.t -= dt; if (this.fete.t <= 0) { const c = this.autre(this.fete.cote); this.fete = null; this.engager(c); for (const p of this.joueurs) { if (p === this.porteur) continue; const t = this.cible(p, { u: 45, v: 34 }, false); p.x = t.x; p.y = t.y; p.vx = p.vy = 0; } } }
     const s = this.scene, B = this.balle, att = this.pos;
@@ -87,6 +102,7 @@ class Match2D {
       if (!p.actif) continue; const b = { u: this.versU(p.cote, B.x), v: this.versV(p.cote, B.y) }, att_ = p.cote === att; let t, vmax = p.vite * .72;
       if (p.plonge) { t = p.plonge; vmax = 9; p.plonge.t -= dt; if (p.plonge.t <= 0) p.plonge = null; }
       else if (this.fete) { t = p.cote === this.fete.cote && p.i && dist(p, this.fete.qui) < 45 ? (p === this.fete.qui ? { x: p.cote === 'dom' ? L - 6 : 6, y: p.y > H / 2 ? H - 5 : 5 } : { x: this.fete.qui.x + Math.cos(p.phase) * 2.4, y: this.fete.qui.y + Math.sin(p.phase) * 2.4 }) : this.cible(p, { u: 45, v: 34 }, false); }
+      else if (s?.genre === 'cf') { const a = s.pen; if (p === s.tireur) t = this.monde(s.cote, a.u - (this.attente > .4 ? 3 : .6), a.v); else if (p.i === 0 && !att_) t = this.monde(s.cote, L - .8, 34); else if (!att_ && p.i < 5) { const d = Math.hypot(L - a.u, 34 - a.v), x = (L - a.u) / d, y = (34 - a.v) / d, k = (p.i - 2.5) * 1.7; t = this.monde(s.cote, a.u + x * 9.15 - y * k, a.v + y * 9.15 + x * k); } else t = this.monde(s.cote, 88 + (p.i % 4) * 1.5, 18 + (p.i + (att_ ? .5 : 0)) * 3); }
       else if (s?.pen) { t = p === s.tireur ? this.monde(s.cote, this.attente > .4 ? 91 : 93.4, 34) : p.i === 0 && !att_ ? this.monde(s.cote, L - .6, 34) : this.monde(s.cote, 84 - (p.i % 4) * 1.6, 12 + (p.i + (att_ ? .5 : 0)) * 4.4); }
       else if (p === this.porteur) { const g = this.monde(p.cote, L, s && p === s.tireur ? s.finV : 34 + (this.versV(p.cote, p.y) - 34) * .8), d = Math.max(1, dist(p, g)); t = p.i === 0 ? { x: p.x, y: p.y } : { x: p.x + (g.x - p.x) / d * 6, y: p.y + (g.y - p.y) / d * 6 + Math.sin(this.temps * 2 + p.phase) * 2 }; vmax = s ? 6.2 : 4.4; }
       else if (this.vol && this.vol.vers === p) { t = this.vol; t = { x: p.x + (p.cote === 'dom' ? 2 : -2), y: p.y }; vmax = 5; }
@@ -102,11 +118,11 @@ class Match2D {
     }
     // Deux joueurs ne se superposent pas.
     const J = this.joueurs; for (let i = 0; i < J.length; i++) for (let j = i + 1; j < J.length; j++) { const a = J[i], b = J[j]; if (!a.actif || !b.actif) continue; const d = dist(a, b); if (d < 1.7 && d > .01) { const k = (1.7 - d) / d * .25, x = (a.x - b.x) * k, y = (a.y - b.y) * k; a.x += x; a.y += y; b.x -= x; b.y -= y; } }
-    if (s) { s.t += dt; if (s.t > 14 && !s.tir) { s.ordre = []; this.porteur = s.tireur; this.vol = null; this.tirer(); } }
+    if (s) { s.t += dt; if (s.t > (this.trois?.pret ? 4 : 14) && !s.tir) { s.ordre = []; this.porteur = s.tireur; this.vol = null; this.tirer(); } }
   }
   suiteScene(p) {
     const s = this.scene; if (s.tir) return;
-    if (p === s.tireur && !s.ordre.some(o => o !== s.tireur)) { if (s.pen || this.versU(p.cote, p.x) > 80 || s.t > 9) return this.tirer(); this.attente = .12; return; }
+    if (p === s.tireur && !s.ordre.some(o => o !== s.tireur)) { if (s.pen || this.versU(p.cote, p.x) > (this.trois?.pret ? 74 : 80) || s.t > (this.trois?.pret ? 3 : 9)) return this.tirer(); this.attente = .12; return; }
     const n = s.ordre.shift(); if (!n) { if (p !== s.tireur) return this.passer(s.tireur, 19); this.attente = .1; return; }
     if (n === p) { this.attente = .1; return; }
     this.passer(n, n === s.tireur ? 21 : 18, n === s.tireur && Math.abs(this.versV(p.cote, p.y) - 34) > 18 ? .9 : 0);

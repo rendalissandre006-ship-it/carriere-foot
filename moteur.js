@@ -491,6 +491,27 @@ function creer(championnats, europe, nationales = racine.COUPES || []) {
   // Les plus beaux buts de la saison, pour le trophée et ses images. Tout vient d'un calcul fixe : le hasard de la partie n'est pas touché.
   // Les buts des clubs dirigés sont favorisés, sinon ils n'auraient presque aucune chance parmi les cinq mille buts d'une saison.
   const GESTES = [['lointain', 5, 0, 24, 14], ['solo', 4], ['lob', 3, 0, 33, 13], ['coupfranc', 6, -1, 19, 10], ['volee', 4, 1], ['collectif', 4, 1], ['retourne', 3, 1], ['tete', 2, 1], ['talon', 2, 1]];
+  // Comment une action s'est passée (penalty, coup franc, distance), pour la montrer et la raconter. Ne tire aucun hasard et n'écrit rien : même réponse à chaque appel et sur tous les appareils.
+  function actionDe(etat, m, e) {
+    if (e.pen) return { g: 'pen' }; const mien = m[e.cote], cle = [etat.saison, etat.jour, mien.club, e.min, e.joueur].join('|');
+    if (e.type === 'but') {
+      if (e.joueur && fixe('beau|' + cle) >= .9 && joueur(etat, e.joueur)?.poste !== 'G') { const ok = GESTES.filter(g => !g[2] || (g[2] > 0) === !!e.passe); let r = fixe('geste|' + cle) * ok.reduce((t, g) => t + g[1], 0); const g = ok.find(g => (r -= g[1]) < 0) || ok[0]; return { g: g[0] === 'coupfranc' ? 'cf' : '', ...(g[3] ? { d: g[3] + Math.floor(fixe('metres|' + cle) * g[4]) } : {}) }; }
+      return { g: !e.passe && fixe('cf|' + cle) < .17 ? 'cf' : '' };
+    }
+    if (e.type !== 'occasion') return { g: '' }; const x = fixe('arrete|' + cle + e.v), gs = gestion && estHumain(etat, mien.club) ? gestion.etatClub(etat, mien.club) : null;
+    return { g: x < .009 && (!gs?.tireur || !mien.onze.includes(gs.tireur) || gs.tireur === e.joueur) ? 'pen' : x >= .03 && x < .17 ? 'cf' : '' };
+  }
+  // Le détail d'une séance de tirs au but déjà jouée : une suite de tirs qui donne exactement ce score.
+  function seanceDe(etat, m) {
+    if (!m.tab) return []; const [A, B] = m.tab, cle = [etat.saison, etat.jour, m.dom.club, m.ext.club].join('|'); let n = Math.floor(fixe(cle) * 2 ** 31); const de = () => { n = Math.imul(n ^ n >>> 15, 2246822519) + 0x6D2B79F5 | 0; return ((n ^ n >>> 13) >>> 0) / 4294967296 < .75; };
+    for (let k = 0; k < 60000; k++) {
+      let a = 0, b = 0; const l = [], tir = c => { const o = de(); l.push([c, o]); return +o; };
+      for (let i = 0; i < 5; i++) { if (a > b + 5 - i || b > a + 5 - i) break; a += tir('dom'); if (a > b + 5 - i || b > a + 4 - i) break; b += tir('ext'); }
+      while (a === b && a <= A) { a += tir('dom'); b += tir('ext'); } if (a !== A || b !== B) continue;
+      const T = {}; for (const c of ['dom', 'ext']) { const par = new Map(effectif(etat, m[c].club).map(j => [j.id, j])); T[c] = m[c].onze.map(id => par.get(id)).filter(Boolean).sort((x, y) => 'AMDG'.indexOf(x.poste) - 'AMDG'.indexOf(y.poste) || y.note - x.note).map(j => j.id); } const i = { dom: 0, ext: 0 };
+      return l.map(([c, o], n) => ({ min: m.minute, n, seance: 1, pen: 1, cote: c, joueur: T[c].length ? T[c][i[c]++ % T[c].length] : null, ...(o ? { type: 'but' } : { type: 'occasion', v: [1, 1, 0, 3, 2][Math.floor(fixe(cle + n) * 5)] }) }));
+    } return [];
+  }
   function beauBut(etat, m, e, comp) {
     const mien = m[e.cote], autre = m[e.cote === 'dom' ? 'ext' : 'dom'], cle = [etat.saison, etat.jour, mien.club, e.min, e.joueur].join('|'), x = fixe('beau|' + cle); if (x < .9) return;
     const b = estHumain(etat, mien.club) ? 1 - (1 - x) * .05 : x, l = (etat.beaux?.s === etat.saison ? etat.beaux : etat.beaux = { s: etat.saison, l: [] }).l, j = l.length < 12 || b > l[l.length - 1].b ? joueur(etat, e.joueur) : null; if (!j || j.poste === 'G') return;
@@ -841,7 +862,7 @@ function creer(championnats, europe, nationales = racine.COUPES || []) {
 
   const gestion = racine.Gestion ? racine.Gestion({ repit, creerMatch, jouerVite, defCoupe, tenu, membres, ligueDe, division, etages, nomComp, nomObjectif, bougent, dateJour, classementCoupe, regler, nomsCoupes: NOMS_COUPES, champs, clubs, club, champ, nationales, effectif, joueur, origine, malusCote, clubDe, force, forme, moral, blesse, suspendu, estHumain, attributs, objectif, classement, vider, matchsDuCreneau, prochainMatch, dateCreneau, composition, tirage, entier, fixe, borne, auPoids, somme, CRENEAUX, CONSIGNES }) : null;
   const rapport = racine.Rapport ? racine.Rapport({ gestion: () => gestion, club, champ, membres, ligueDe, effectif, joueur, force, forme, moral, blesse, suspendu, attributs, classement, fixe, borne, somme, CRENEAUX }, { planIA, composition, estHumain, risqueJoueur, valeur, garder }) : null;
-  return { origine, tenu, nomObjectif, membres, ligueDe, division, etages, nomComp, bougent, rapport, planIA, motivation, reserve, groupe, echanger, changerFormation, gestion, moral, attributs, aisance, suspendu, clubDe, causerie, changerConsigne, notesMatch,  champs, clubs, club, champ, effectif, joueur, composition, meilleurOnze, forme, blesse, valeur, force, lignes, estHumain, nouvellePartie, charger, completer, matchsDuCreneau, aJouer, prochainMatch,
+  return { actionDe, seanceDe, origine, tenu, nomObjectif, membres, ligueDe, division, etages, nomComp, bougent, rapport, planIA, motivation, reserve, groupe, echanger, changerFormation, gestion, moral, attributs, aisance, suspendu, clubDe, causerie, changerConsigne, notesMatch,  champs, clubs, club, champ, effectif, joueur, composition, meilleurOnze, forme, blesse, valeur, force, lignes, estHumain, nouvellePartie, charger, completer, matchsDuCreneau, aJouer, prochainMatch,
     nationales, defCoupe, matchsCoupe, matchsDuJour, finirJour, passerJour, prochainNational, dateJour, jouerAutres, commencer, terminer, minute, jouerVite, remplacer, changerTactique, finirCreneau, classement, classementCoupe, buteurs, objectif, saisonSuivante, vainqueurDuel, dateCreneau };
 }
 const borne = (x, a, b) => Math.max(a, Math.min(b, x));
