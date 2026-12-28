@@ -237,15 +237,15 @@ function brancher(E) {
 
   /* ----- Deux joueurs l'un contre l'autre ----- */
   const duelDe = x => { const j = x && x.ligne.slice(0, 2).map(k => S.joueurs.find(j => j.club === k)); return j && j[0] && j[1] && j.every(p => p.requis) ? j : null; };
-  // Le coup d'envoi commun. avec : les autres joueurs qui jouent aussi ce jour-là. d : les clubs qui ont dit être prêts.
-  const cleCoup = () => 'coup:' + E.etat().jour, avecMoi = () => S.joueurs.filter(j => j.n !== S.n && j.requis && M.matchsDuJour(E.etat()).some(y => y.ligne.slice(0, 2).includes(j.club)));
+  // Le coup d'envoi commun. avec : les autres joueurs qui ont encore un match à jouer ce jour-là. d : les clubs qui ont dit être prêts.
+  const cleCoup = () => 'coup:' + E.etat().jour, avecMoi = () => S.joueurs.filter(j => j.n !== S.n && j.requis && M.matchsDuJour(E.etat()).some(y => y.ligne[2] === null && y.ligne.slice(0, 2).includes(j.club)));
   const monCoup = () => { const x = actif() && monMatch(); if (!x) return null; const avec = avecMoi(), d = E.etat().duels?.[cleCoup()] || {}; return { x, avec, d, manque: avec.filter(j => !d[j.club]), moi: E.monClub(), autre: duelDe(x)?.find(p => p.n !== S.n) }; };
   const monDuel = () => { const c = monCoup(); return c?.autre ? { ...c, cle: cleDuel(E.etat(), c.x) } : null; };
   let partant = false, lance = '';
   async function demanderCoup() { const D = monCoup(); if (!D) return; const e = E.etat(); ((e.duels ??= {})[cleCoup()] ??= {})[D.moi] = 1; E.dessiner(); try { await envoyer({ urgent: true }); lancer(); suivre(); } catch (x) { dire(x.message); } }
   // Tout le monde est là : le match s'ouvre tout seul, en direct entre deux joueurs, comme d'habitude contre l'ordinateur.
   function lancer() {
-    const D = monCoup(); if (!D || !D.avec.length || !D.d[D.moi] || D.manque.length || E.occupe() || S.fige) return; if (D.autre) return lancerDuel();
+    const D = monCoup(); if (!D || !D.d[D.moi] || D.manque.length || E.occupe() || S.fige) return; if (D.autre) return lancerDuel();
     const k = [S.code, E.etat().saison, E.etat().jour].join(':'); if (lance === k) return; lance = k; E.jouer();
   }
   async function lancerDuel() {
@@ -457,6 +457,18 @@ function brancher(E) {
   });
   E.fen.addEventListener('close', () => { if (actif()) { sauver(); if (retard) suivre(); } });
   document.addEventListener('visibilitychange', () => { if (!S) { if (!document.hidden && document.querySelector('#el-rappel')) veiller(); return; } if (document.hidden) { if (actif()) envoyer().catch(() => {}); } else suivre(); });
+  // Tous les appareils doivent avoir la même version du jeu : dès que le site change, la page se recharge, jamais pendant un match ou une saisie.
+  const version = document.querySelector('meta[name="version-jeu"]')?.content; let verif = 0;
+  async function aJour() {
+    if (!version || document.hidden || Date.now() - verif < 20000) return; verif = Date.now();
+    try {
+      const sans = { cache: 'no-store' }, v = (await (await fetch('version.txt?' + Date.now(), sans)).text()).trim(); if (!/^\w{8}$/.test(v) || v === version || sessionStorage.getItem('version-essayee') === v) return;
+      if (!(await (await fetch(location.pathname, { cache: 'reload' })).text()).includes(`content="${v}"`)) return;
+      const pris = () => E.enMatch() || E.occupe() || occupe || [...document.querySelectorAll('input:not([type]),input[type=text],textarea')].some(x => x.value); if (pris()) return;
+      if (actif()) { await envoyer(); if (retard || pris()) return; } sessionStorage.setItem('version-essayee', v); location.reload();
+    } catch {}
+  }
+  if (version) { aJour(); setInterval(aJour, 60000); document.addEventListener('visibilitychange', aJour); }
   // Lien d'invitation : #partie-CODE
   function invitation() { const c = propre(location.hash.match(/^#partie-(\w{6})$/)?.[1]); if (!c || ferme) return false; try { history.replaceState(null, '', location.pathname + location.search); } catch {} const p = lireParties().find(p => p.code === c); if (p) reprendre(p); else { form.code = c; accueil(); } return true; }
   // Rouvrir le jeu ramène dans la partie en ligne, si on y était.
