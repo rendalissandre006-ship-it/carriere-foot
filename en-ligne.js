@@ -149,7 +149,9 @@ function brancher(E) {
   let ecran = null, S = null, attente = null, minuteur = null, occupe = false;
   // S : la partie ouverte. { code, jeton, n, v : version, u : rendez-vous, base : dernier état commun (texte), joueurs, lance }
   const lireParties = () => { try { return JSON.parse(E.lire('en-ligne')) || []; } catch { return []; } }, ranger = l => E.poser('en-ligne', JSON.stringify(l));
-  const garder = p => ranger([{ ...lireParties().find(x => x.code === p.code), ...p }, ...lireParties().filter(x => x.code !== p.code)].slice(0, 12)), oublier = code => ranger(lireParties().filter(x => x.code !== code));
+  const garder = p => ranger([{ ...lireParties().find(x => x.code === p.code), ...p }, ...lireParties().filter(x => x.code !== p.code)].slice(0, 40)), oublier = code => ranger(lireParties().filter(x => x.code !== code));
+  // Cinq places en ligne. Une partie rangée garde sa clé sur l'appareil : elle n'est jamais effacée et peut revenir.
+  const PLACES = 5, visibles = () => lireParties().filter(p => !p.range), rangees = () => lireParties().filter(p => p.range), complet = () => visibles().length >= PLACES, PLEIN = 'Tes 5 places en ligne sont prises. Range d’abord une partie.';
   const actif = () => !!S?.lance && !!E.etat(), moiJ = () => S?.joueurs.find(j => j.n === S.n), chez = id => M.club(id)?.nom || '';
   const bloquants = () => S.joueurs.filter(j => j.requis && !j.pret), noms = l => l.length < 3 ? l.map(j => j.nom).join(' et ') : `${l[0].nom} et ${l.length - 1} autres`;
   const monMatch = () => { const e = E.etat(); return e && !e.termine && M.aJouer(e).find(x => x.ligne.includes(E.monClub())); };
@@ -332,7 +334,7 @@ function brancher(E) {
 
   /* ----- Ouvrir, quitter ----- */
   async function reprendre(p) {
-    quitter(); clearTimeout(veille); E.poser('en-ligne-active', p.code); S = { code: p.code, jeton: p.jeton, n: p.n, joueurs: [], v: 0, u: 0, base: '', lance: false }; E.fermer(); ecran = 'salon'; E.app.innerHTML = cadre('Partie en ligne', '<p>Connexion…</p>');
+    quitter(); clearTimeout(veille); if (lireParties().find(x => x.code === p.code)?.range) { if (complet()) return accueil(PLEIN); garder({ code: p.code, range: false }); } E.poser('en-ligne-active', p.code); S = { code: p.code, jeton: p.jeton, n: p.n, joueurs: [], v: 0, u: 0, base: '', lance: false }; E.fermer(); ecran = 'salon'; E.app.innerHTML = cadre('Partie en ligne', '<p>Connexion…</p>');
     try { const r = await rpc('suivre', { p_code: p.code, p_jeton: p.jeton, p_version: null }); Object.assign(S, { joueurs: r.joueurs, n: r.n }); garder({ code: p.code, jeton: p.jeton, nom: moiJ().nom, club: moiJ().club, avec: autres(r.joueurs) }); if (r.lance) return entrer(); dessinerSalon(); suivre(); }
     catch (e) { quitter(); if (e.code === 'inconnu') { oublier(p.code); E.poser('en-ligne-active', null); } accueil(e.message); }
   }
@@ -342,7 +344,7 @@ function brancher(E) {
       Object.assign(s, { lance: true, v: r.v, u: r.u, joueurs: r.joueurs, n: r.n, base: texte }); ecran = null; vuLe = Date.now();
       const e = M.charger(JSON.parse(texte)).etat, neuf = accueillir(M, K, e, s.joueurs);
       if (!e.entraineurs[place()]) { S = null; dire('Un autre entraîneur a pris ce club. Rejoins la partie avec un autre club.'); oublier(s.code); return accueil(); }
-      E.poser('active', null); aider(true); E.remplacer(e, place(), true); garder({ code: s.code, jeton: s.jeton, nom: moiJ().nom, club: E.monClub(), avec: autres(s.joueurs) }); E.arriver(); dire('Tu es dans la partie en ligne' + (autres(s.joueurs).length ? ' avec ' + ensemble(autres(s.joueurs)) : '') + '.'); if (neuf || JSON.stringify(e) !== texte) sauver(); minuteur = setTimeout(suivre, 1500);
+      E.poser('active', null); aider(true); E.remplacer(e, place(), true); garder({ code: s.code, jeton: s.jeton, nom: moiJ().nom, club: E.monClub(), avec: autres(s.joueurs), saison: e.saison }); E.arriver(); dire('Tu es dans la partie en ligne' + (autres(s.joueurs).length ? ' avec ' + ensemble(autres(s.joueurs)) : '') + '.'); if (neuf || JSON.stringify(e) !== texte) sauver(); minuteur = setTimeout(suivre, 1500);
     } catch (e) { quitter(); accueil(e.message); }
   }
   // L'aide pas à pas (guides.js) parle de « Continuer » ; en ligne, ce bouton s'appelle « Je suis prêt ».
@@ -353,12 +355,12 @@ function brancher(E) {
   const autres = l => l.filter(j => j.n !== S.n).map(j => j.nom), ensemble = l => l.length < 2 ? l[0] || '' : l.slice(0, -1).join(', ') + ' et ' + l[l.length - 1];
   let veille = 0, nouvelle = null; // nouvelle : { code, joueurs, lance }, ce que le serveur dit de ma dernière partie quand je n'y suis pas
   async function veiller() {
-    clearTimeout(veille); if (S || ferme) return; const p = lireParties()[0]; if (!p) return;
+    clearTimeout(veille); if (S || ferme) return; const p = visibles()[0]; if (!p) return;
     if (!document.hidden) try { const r = await rpc('voir', { p_code: p.code }); if (S) return; nouvelle = { code: p.code, ...r }; montrerRappel(); } catch (e) { if (e.code === 'absente') { oublier(p.code); nouvelle = null; montrerRappel(); return; } }
     veille = setTimeout(veiller, 20000);
   }
   function rappel() {
-    if (ferme || S) return ''; const p = lireParties()[0]; if (!p) return '<div id="el-rappel" hidden></div>'; if (nouvelle?.code !== p.code) { clearTimeout(veille); veille = setTimeout(veiller, 50); }
+    if (ferme || S) return ''; const p = visibles()[0]; if (!p) return '<div id="el-rappel" hidden></div>'; if (nouvelle?.code !== p.code) { clearTimeout(veille); veille = setTimeout(veiller, 50); }
     const l = nouvelle?.code === p.code ? nouvelle.joueurs.filter(j => j.nom !== p.nom) : [], la = l.filter(j => j.ici), solo = !!E.etat(); if (solo && !l.some(j => j.vu < 86400)) return '<div id="el-rappel" hidden></div>';
     const qui = la.length ? `<b>${h(ensemble(la.map(j => j.nom)))}</b> ${la.length > 1 ? 'sont' : 'est'} dans votre partie en ligne${nouvelle.lance ? ' et t’attend' + (la.length > 1 ? 'ent' : '') : ''}.` : `Ta partie en ligne${p.avec?.length ? ` avec <b>${h(ensemble(p.avec))}</b>` : ''} est enregistrée.`;
     return `<section id="el-rappel" class="el-rappel"><p>${solo ? 'Ici, tu joues ta carrière en solo. ' : ''}${qui}</p><button class="fort" data-el="reprendre" data-code="${h(p.code)}">Entrer dans la partie en ligne${p.club ? `, ${h(chez(p.club))}` : ''}</button></section>`;
@@ -378,15 +380,35 @@ function brancher(E) {
   const propre = t => (t || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
   let form = { nom: '', code: '', club: null, champ: null, vus: null };
   function accueil(msg = '') {
-    E.fermer(); ecran = 'accueil'; const l = lireParties();
+    E.fermer(); ecran = 'accueil'; const l = visibles(), R = rangees(), plein = complet();
     if (ferme) { E.app.innerHTML = cadre('Jouer en ligne', `<p>Pour jouer à plusieurs, ouvre le jeu sur son site. Tes amis utilisent le même lien, sans créer de compte.</p>${C.site ? `<p><a href="${h(C.site)}" target="_blank" rel="noopener">${h(C.site)}</a></p>` : ''}<div class="rang"><button data-el="fermer">Retour</button></div>`); return; }
-    E.app.innerHTML = cadre('Jouer en ligne', `${msg ? `<p class="alerte" role="alert">${h(msg)}</p>` : ''}<p>Chacun dirige son club, sur son appareil. Le calendrier avance quand tout le monde est prêt.</p>
-      ${l.length ? `<h2>Tes parties</h2><div class="rang">${l.map(p => `<button class="fort" data-el="reprendre" data-code="${h(p.code)}">${h(p.club ? chez(p.club) : 'En préparation')}, code ${h(p.code)}</button>`).join('')}</div>` : ''}
-      <label class="el-nom">Ton nom<input id="el-nom" maxlength="24" autocomplete="nickname" value="${h(form.nom || l[0]?.nom || '')}"></label>
-      <div class="el-deux"><section class="panneau"><h2>Créer une partie</h2><p>Tu reçois un code à donner à tes amis.</p><button class="fort" data-el="creer">Créer</button></section>
-      <section class="panneau"><h2>Rejoindre une partie</h2><label>Code de la partie<input id="el-code" maxlength="8" autocapitalize="characters" autocomplete="off" spellcheck="false" value="${h(form.code)}"></label><button class="fort" data-el="voir">Rejoindre</button></section></div>
-      <details><summary>Reprendre ma place depuis un autre appareil</summary><p>Il faut le code de la partie et ta clé personnelle. Elle est affichée dans la fenêtre des joueurs, sur ton premier appareil.</p><div class="rang bas"><label>Code<input id="el-code2" maxlength="8" autocomplete="off"></label><label>Clé personnelle<input id="el-cle" maxlength="16" autocomplete="off"></label><button data-el="retrouver">Reprendre</button></div></details>
-      <div class="rang"><button data-el="fermer">Retour</button></div>`); scrollTo(0, 0); E.caleFond();
+    if (!msg && !l.length && !R.length) return formulaire();
+    E.app.innerHTML = `<main class="ecran-t el-liste-t">${haut('Jeu en ligne', 'fermer', `<b>${l.length} sur ${PLACES}</b>`)}${msg ? `<p class="alerte" role="alert">${h(msg)}</p>` : ''}
+      <div class="sauvs">${l.map(carte).join('')}${Array.from({ length: Math.max(0, PLACES - l.length) }, (_, i) => `<div class="sauv vide"><button data-el="nouvelle"><i aria-hidden="true">+</i><b>Créer ou rejoindre</b><small>Place ${l.length + i + 1}</small></button></div>`).join('')}</div>
+      ${plein ? '<p class="doux">Tes 5 places sont prises. Pour une nouvelle partie, range d’abord une des tiennes. Tu pourras la reprendre plus tard.</p>' : ''}
+      ${R.length ? `<details class="t-fiche el-rangees"><summary>Parties rangées (${R.length})</summary><ul class="el-liste">${R.map(p => `<li>${p.club ? maillot(M.club(p.club), 30) : '<i class="el-vide"></i>'}<span><b>${h(p.club ? chez(p.club) : 'En préparation')}</b><small>Code ${h(p.code)}${p.avec?.length ? ', avec ' + h(ensemble(p.avec)) : ''}</small></span><button data-el="ressortir" data-code="${h(p.code)}" ${plein ? 'disabled' : ''}>Remettre</button></li>`).join('')}</ul></details>` : ''}</main>`; scrollTo(0, 0); E.caleFond(); surveiller();
+  }
+  const haut = (titre, retour, droite = '') => `<header class="t-haut"><button data-el="${retour}" aria-label="Retour">${icone('retour')}</button><h1>${titre}</h1>${droite}</header>`;
+  // Créer une partie, en rejoindre une, ou retrouver sa place.
+  function formulaire() {
+    if (complet()) return accueil(PLEIN); const l = lireParties(); E.fermer(); ecran = 'formulaire';
+    E.app.innerHTML = `<main class="ecran-t">${haut('Nouvelle partie en ligne', l.length ? 'ouvrir' : 'fermer')}<p>Chacun dirige son club, sur son appareil. Le temps avance quand tout le monde est prêt.</p>
+      <label class="el-nom">Ton prénom<input id="el-nom" maxlength="24" autocomplete="nickname" value="${h(form.nom || l[0]?.nom || '')}"></label>
+      <div class="el-deux"><section class="t-fiche"><h2>Créer une partie</h2><p>Tu reçois un code à donner à tes amis.</p><button class="fort" data-el="creer">Créer</button></section>
+      <section class="t-fiche"><h2>Rejoindre une partie</h2><label>Code de la partie<input id="el-code" maxlength="8" autocapitalize="characters" autocomplete="off" spellcheck="false" value="${h(form.code)}"></label><button class="fort" data-el="voir">Rejoindre</button></section></div>
+      <details class="t-fiche"><summary>Reprendre ma place depuis un autre appareil</summary><p>Il faut le code de la partie et ta clé personnelle. Elle est affichée dans la fenêtre des joueurs, sur ton premier appareil.</p><div class="rang bas"><label>Code<input id="el-code2" maxlength="8" autocomplete="off"></label><label>Clé personnelle<input id="el-cle" maxlength="16" autocomplete="off"></label><button data-el="retrouver">Reprendre</button></div></details></main>`; scrollTo(0, 0); E.caleFond();
+  }
+  // Une partie de la liste : mon club, les autres joueurs, et ce que le serveur en dit.
+  const carte = p => { const k = p.club && M.club(p.club); return `<div class="sauv"${k ? ` style="--c1:${h(k.couleurs[0])};--c2:${h(k.couleurs[1])}"` : ''}><button data-el="reprendre" data-code="${h(p.code)}"><span class="sauv-m">${k ? maillot(k, 56) : '<i class="el-vide"></i>'}</span><b>${h(k ? k.nom : 'En préparation')}</b><small data-elsuivi="${h(p.code)}">${suivi(p)}</small><small>${h([p.saison && 'Saison ' + p.saison, 'code ' + p.code].filter(Boolean).join(', '))}</small><span class="sauv-go">Jouer</span></button><button class="sauv-x" data-el="mettrecote" data-code="${h(p.code)}">Ranger</button></div>`; };
+  const etats = {}; let garde = 0;
+  function suivi(p) {
+    const e = etats[p.code]; if (!e) return p.avec?.length ? `Avec ${h(ensemble(p.avec))}` : ''; if (e.absente) return 'Cette partie n’existe plus sur le serveur.';
+    const l = e.joueurs.filter(j => j.nom !== p.nom); if (!l.length) return 'Seul pour le moment'; return l.map(j => `<span class="el-la ${j.ici ? 'oui' : ''}">${h(j.nom)}${j.club ? ` (${h(chez(j.club))})` : ''}, ${j.ici ? 'dans la partie' : 'absent'}</span>`).join(' ');
+  }
+  async function surveiller() {
+    clearTimeout(garde); if (ecran !== 'accueil' || S || ferme) return;
+    if (!document.hidden) await Promise.all(visibles().map(async p => { try { etats[p.code] = await rpc('voir', { p_code: p.code }); } catch (e) { if (e.code === 'absente') etats[p.code] = { absente: 1 }; } const z = document.querySelector(`[data-elsuivi="${p.code}"]`); if (z && ecran === 'accueil') z.innerHTML = suivi(p); }));
+    clearTimeout(garde); if (ecran === 'accueil' && !S) garde = setTimeout(surveiller, 15000);
   }
   function grilleClubs(pris, choisi, action) {
     const L = E.LIGUES, c = L.find(x => x.id === form.champ) || L[0];
@@ -428,15 +450,17 @@ function brancher(E) {
   async function faire(f) { if (occupe) return; occupe = true; try { await f(); } catch (e) { dire(e.message); } finally { occupe = false; montrerEtat(); if (ecran === 'salon' && S && !S.lance) dessinerSalon(); } }
   function clic(t) {
     const a = t.dataset.el; if (!a) return false; const v = id => document.getElementById(id)?.value || '';
-    if (ecran === 'accueil') { form.nom = v('el-nom').trim(); form.code = propre(v('el-code')); }
+    if (ecran === 'formulaire') { form.nom = v('el-nom').trim(); form.code = propre(v('el-code')); }
     const rejoindre = async club => { const r = await rpc('rejoindre', { p_code: form.code, p_nom: form.nom, p_club: club }); garder({ code: r.code, jeton: r.jeton, nom: form.nom, club }); await reprendre({ code: r.code, jeton: r.jeton, n: r.n }); };
     const A = {
-      ouvrir: () => accueil(), accueil: () => { sortir(); accueil(); }, fermer: () => { sortir(); E.accueil(); },
-      creer: () => faire(async () => { if (!form.nom) throw new Error(ERREURS.nom); const r = await rpc('creer', { p_nom: form.nom }); garder({ code: r.code, jeton: r.jeton, nom: form.nom, club: null }); await reprendre(r); }),
-      voir: () => faire(async () => { if (!form.nom) throw new Error(ERREURS.nom); if (form.code.length !== 6) throw new Error(ERREURS.absente); const p = lireParties().find(p => p.code === form.code); if (p) return reprendre(p); const r = await rpc('voir', { p_code: form.code }); if (!r.lance) return rejoindre(null); form.vus = r.joueurs; choisirClub(); }),
+      ouvrir: () => accueil(), nouvelle: () => formulaire(), accueil: () => { sortir(); accueil(); }, fermer: () => { sortir(); E.accueil(); },
+      creer: () => faire(async () => { if (complet()) throw new Error(PLEIN); if (!form.nom) throw new Error(ERREURS.nom); const r = await rpc('creer', { p_nom: form.nom }); garder({ code: r.code, jeton: r.jeton, nom: form.nom, club: null }); await reprendre(r); }),
+      voir: () => faire(async () => { if (!form.nom) throw new Error(ERREURS.nom); if (form.code.length !== 6) throw new Error(ERREURS.absente); const p = lireParties().find(p => p.code === form.code); if (p) return reprendre(p); if (complet()) throw new Error(PLEIN); const r = await rpc('voir', { p_code: form.code }); if (!r.lance) return rejoindre(null); form.vus = r.joueurs; choisirClub(); }),
       prendre: () => faire(() => rejoindre(t.dataset.k)),
       reprendre: () => reprendre(lireParties().find(p => p.code === t.dataset.code)),
-      retrouver: () => { const c = propre(v('el-code2')), k = propre(v('el-cle')); if (c.length !== 6 || k.length !== 12) return dire('Le code a 6 caractères et la clé 12.'); reprendre({ code: c, jeton: k }); },
+      mettrecote: () => { garder({ code: t.dataset.code, range: true }); accueil(); dire('Partie rangée. Tu la retrouves en bas, dans Parties rangées.'); },
+      ressortir: () => { if (complet()) return dire(PLEIN); garder({ code: t.dataset.code, range: false }); accueil(); },
+      retrouver: () => { const c = propre(v('el-code2')), k = propre(v('el-cle')); if (c.length !== 6 || k.length !== 12) return dire('Le code a 6 caractères et la clé 12.'); if (complet() && !lireParties().some(p => p.code === c)) return dire(PLEIN); reprendre({ code: c, jeton: k }); },
       club: () => faire(async () => { S.joueurs = await rpc('club', { p_code: S.code, p_jeton: S.jeton, p_club: t.dataset.k }); garder({ code: S.code, jeton: S.jeton, nom: moiJ().nom, club: t.dataset.k }); document.querySelector('#el-changer')?.removeAttribute('open'); document.activeElement?.blur(); dessinerSalon(); scrollTo(0, 0); }),
       retirer: () => faire(async () => { S.joueurs = await rpc('retirer', { p_code: S.code, p_jeton: S.jeton, p_n: +t.dataset.n }); }),
       partirsalon: () => { if (!t.dataset.sur) { t.dataset.sur = 1; t.textContent = 'Confirmer'; return; } faire(async () => { await rpc('retirer', { p_code: S.code, p_jeton: S.jeton, p_n: S.n }); oublier(S.code); sortir(); accueil(); }); },
@@ -470,7 +494,7 @@ function brancher(E) {
   }
   if (version) { aJour(); setInterval(aJour, 60000); document.addEventListener('visibilitychange', aJour); }
   // Lien d'invitation : #partie-CODE
-  function invitation() { const c = propre(location.hash.match(/^#partie-(\w{6})$/)?.[1]); if (!c || ferme) return false; try { history.replaceState(null, '', location.pathname + location.search); } catch {} const p = lireParties().find(p => p.code === c); if (p) reprendre(p); else { form.code = c; accueil(); } return true; }
+  function invitation() { const c = propre(location.hash.match(/^#partie-(\w{6})$/)?.[1]); if (!c || ferme) return false; try { history.replaceState(null, '', location.pathname + location.search); } catch {} const p = lireParties().find(p => p.code === c); if (p) reprendre(p); else { form.code = c; formulaire(); } return true; }
   // Rouvrir le jeu ramène dans la partie en ligne, si on y était.
   function retour() { const c = E.lire('en-ligne-active'), p = c && !ferme && lireParties().find(p => p.code === c); if (p) reprendre(p); return !!p; }
   function choix(k) { (E.etat().futurs ??= {})[place()] = k; sauver(); }

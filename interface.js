@@ -7,11 +7,11 @@ const M = Moteur.creer(CHAMPIONNATS, globalThis.EUROPE || null), { CRENEAUX, FOR
 // Les championnats dans l'ordre des écrans : une deuxième division vient juste après la première.
 const LIGUES = M.champs.filter(c => !c.monte).flatMap(c => [c, ...M.champs.filter(b => b.monte === c.id)]);
 const POSTES = { G: 'Gardien', D: 'Défenseur', M: 'Milieu', A: 'Attaquant' };
-const PREFIXE = 'carriere-foot:', EMPLACEMENTS = [1, 2, 3];
+const PREFIXE = 'carriere-foot:', EMPLACEMENTS = [1, 2, 3, 4, 5];
 let EL = null; // carrière en ligne (en-ligne.js), ou rien
 let etat = null, emplacement = null, moi = 0, page = 'accueil', direct = null, derniers = null;
 const vue = { comp: null, journee: null, club: null, recherche: '', tri: 'poste', triMarche: 'note', sens: 1, filtre: null };
-const brouillon = { noms: ['Entraîneur 1'], clubs: [null], actif: 0, champ: CHAMPIONNATS[0].id };
+const brouillon = { noms: ['Entraîneur 1'], clubs: [null], actif: 0, champ: CHAMPIONNATS[0].id, place: null };
 
 /* ----- Sauvegardes (dans ce navigateur) ----- */
 const lire = k => { try { return localStorage.getItem(PREFIXE + k); } catch { return null; } };
@@ -25,7 +25,7 @@ function ouvrir(n, json, silencieux) {
     if (r.ajouts.length) poser('copie-' + n, typeof json === 'string' ? json : JSON.stringify(json));
     etat = r.etat; K.suivre(etat); emplacement = n; moi = 0; page = 'accueil'; passe.length = 0; derniers = null; vue.comp = vue.club = vue.journee = vue.futurs = null;
     if (r.ajouts.length) { sauver(); dire('Partie mise à jour : ' + r.ajouts.map(x => ({ europe: 'coupes d’Europe', uecl: 'Ligue Conférence', gestion: 'gestion du club' })[x] || nomComp(x)).join(', ') + ' en plus.'); }
-    poser('active', n); dessiner();
+    poser('active', n); poser('derniere', n); dessiner();
   } catch (e) { etat = null; if (!silencieux) dire(e.message || 'Partie illisible.'); accueil(); }
 }
 
@@ -85,47 +85,83 @@ function resultat(m, note = '') {
   return `<div class="res${mienne(m[0]) || mienne(m[1]) ? ' moi' : ''}"><span>${nomClub(m[0])}</span><b>${s}</b><span>${nomClub(m[1])}</span>${plus || note || der ? `<small>${der}${note}${note && plus ? '. ' : ''}${plus}</small>` : ''}</div>`;
 }
 
-/* ----- Accueil : parties et nouvelle carrière ----- */
-function accueil() {
-  if (direct) cancelAnimationFrame(direct.image); direct = null; etat = null; emplacement = null;
-  const b = brouillon, c = M.champ(b.champ);
-  const parties = EMPLACEMENTS.map(n => { const t = lire('partie-' + n); let e = null; try { e = t && JSON.parse(t); } catch {} return { n, t, e }; });
-  app.innerHTML = `<header class="bande vert"><div class="pile"><h1>Carrière d'entraîneur</h1>
-    <p>Dirige un club des cinq grands championnats ou de la Ligue 2 : tactique, entraînement, staff, transferts, prêts, finances, centre de formation et matchs en 2D. Jusqu'à quatre entraîneurs peuvent se passer l'appareil dans la même partie.</p>
-    ${EL ? EL.rappel() : ''}
-    <div class="rang">${parties.map(p => p.e ? `<button class="${p.n === +lire('active') ? 'fort' : ''}" data-ouvrir="${p.n}">Partie ${p.n} : ${h((p.e.entraineurs || []).map(x => M.club(x.club).nom).join(', '))}, saison ${h(p.e.saison)}</button>` : '').join('')}
-    <button data-importer>Importer une partie</button>${EL ? '<button data-el="ouvrir">Jouer en ligne à plusieurs</button>' : ''}</div></div></header>
-  <main class="bande"><div class="pile"><h2>${EL ? 'Nouvelle carrière en solo' : 'Nouvelle carrière'}</h2>
-    <div class="rang bas">${b.noms.map((n, i) => `<label>Entraîneur ${i + 1}<input id="nom${i}" data-nom="${i}" value="${h(n)}" maxlength="24"></label>`).join('')}
-      ${b.noms.length < 4 ? '<button data-plus>Ajouter un entraîneur</button>' : ''}${b.noms.length > 1 ? '<button data-moins>Retirer le dernier</button>' : ''}</div>
-    ${b.noms.length > 1 ? `<div class="rang">${b.noms.map((n, i) => `<button data-actif="${i}" ${i === b.actif ? 'class="fort"' : ''}>${h(n)} : ${b.clubs[i] ? nomClub(b.clubs[i]) : 'à choisir'}</button>`).join('')}</div>` : ''}
-    <label>Championnat<select id="champ">${options(LIGUES.map(x => [x.id, x.nom + ' (' + x.pays + ')']), b.champ)}</select></label>
-    ${c.monte ? `<p>Le but est de monter en ${h(M.champ(c.monte).nom)}. Les 2 premiers montent, les 3 suivants jouent les barrages.</p>` : ''}
-    <div class="clubs">${c.clubs.map(k => `<button data-club="${k.id}" aria-pressed="${b.clubs[b.actif] === k.id}" ${b.clubs.some((x, i) => x === k.id && i !== b.actif) ? 'disabled' : ''}>${maillot(k, 52)}<span>${h(k.nom)}</span>${k.verifie ? '' : '<span class="petit alerte">Effectif à vérifier</span>'}</button>`).join('')}</div>
-    <div class="rang bas"><label>Emplacement de sauvegarde<select id="place">${options(EMPLACEMENTS.map(n => [String(n), 'Partie ' + n + (parties[n - 1].t ? ' (sera remplacée)' : ' (libre)')]), String((parties.find(p => !p.t) || parties[0]).n))}</select></label>
-      <button class="fort" data-commencer ${b.clubs.every(Boolean) ? '' : 'disabled'}>Commencer la carrière</button></div>
-    <p class="petit doux">Les notes des joueurs sont des estimations faites pour ce jeu. Les clubs sont représentés par leurs couleurs. Jeu non officiel, sans lien avec les clubs ni les ligues.</p></div></main>`;
+/* ----- Écran de début : le titre, les parties en solo, la nouvelle carrière ----- */
+let depart = 'titre', aEffacer = null;
+const SITE_EN_LIGNE = 'https://rendalissandre006-ship-it.github.io/carriere-foot/';
+// Ce qu'on lit d'une partie pour la montrer sur sa carte, sans la charger ni la modifier.
+function resume(n) {
+  const t = lire('partie-' + n); if (!t) return { n };
+  try {
+    const e = JSON.parse(t), clubs = e.entraineurs.map(x => M.club(x.club)), r = { n, t, clubs, noms: e.entraineurs.map(x => x.nom), saison: e.saison };
+    try { if (Number.isFinite(e.jour)) r.date = M.dateJour(e, e.jour).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' }); } catch {}
+    try { const l = M.classement(e, M.ligueDe(e, clubs[0].id)), i = l.findIndex(x => x.club === clubs[0].id); if (i >= 0 && l.some(x => x.j)) r.rang = i ? i + 1 + 'e' : '1er'; } catch {}
+    return r;
+  } catch { return { n, t, casse: true }; }
+}
+const DESSIN_SOLO = `<svg class="t-dessin" viewBox="0 0 240 110" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><path d="M0 0h240v110H0z" fill="#0b5b43"/><path d="M44 8h152l38 98H6z" fill="#0d6b4f"/><path d="M34.700 32h170.600l9.300 24H25.400zM15.700 81h208.600l9.700 25H6z" fill="#0f7759"/><g fill="none" stroke="#ffffff8c" stroke-width="1.500"><path d="M44 8h152l38 98H6zM25.400 56h189.200"/><ellipse cx="120" cy="56" rx="27" ry="11"/><path d="M89 8l-5 15h72l-5-15M73 106l7-23h80l7 23"/></g><g fill="#f4f8fb"><circle cx="120" cy="92" r="5"/><circle cx="72" cy="78" r="4.600"/><circle cx="100" cy="76" r="4.600"/><circle cx="142" cy="76" r="4.600"/><circle cx="168" cy="78" r="4.600"/><circle cx="82" cy="55" r="4.200"/><circle cx="160" cy="54" r="4.200"/></g><g class="t-trace" fill="none" stroke="#ffd60a" stroke-width="2.600" stroke-linecap="round" stroke-linejoin="round"><path d="M88 52c12-17 25-19 41-25"/><path d="m121.500 24 8.500 2.600-5 7.400"/></g><circle cx="136" cy="24" r="4.600" fill="#ffd60a"/></svg>`;
+const chandail = (x, a, b, dos) => `<g transform="translate(${x} 27) scale(1.450)"><path d="M13 4 3 10l4 9 5-2v19h16V17l5 2 4-9-10-6c-2 4-12 4-14 0z" fill="${a}"/><path d="M3 10l4 9 3-1.200-4-9.600zM37 10l-4 9-3-1.200 4-9.600z" fill="${b}"/><text x="20" y="27" text-anchor="middle" fill="${b}" font-size="12" font-weight="700" font-family="Barlow Condensed,Arial Narrow,sans-serif">${dos}</text></g>`;
+const DESSIN_LIGNE = `<svg class="t-dessin" viewBox="0 0 240 110" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><path d="M0 0h132l-24 110H0z" fill="#17479e"/><path d="M132 0h108v110H108z" fill="#a51f33"/><path d="M132 0h5l-24 110h-5z" fill="#fff"/>${chandail(58, '#f4f8fb', '#17479e', 10)}${chandail(124, '#f4f8fb', '#a51f33', 9)}</svg>`;
+const PIED = '<p class="t-pied">Jeu non officiel, sans lien avec les clubs ni les ligues. Les notes des joueurs sont des estimations.</p>';
+function accueil(ou = 'titre') {
+  if (direct) cancelAnimationFrame(direct.image); direct = null; etat = null; emplacement = null; depart = ou; aEffacer = null;
+  const parties = EMPLACEMENTS.map(resume); if (ou === 'nouvelle' && !EMPLACEMENTS.includes(brouillon.place)) brouillon.place = (parties.find(p => !p.t) || {}).n || null;
+  if (ou === 'nouvelle' && !brouillon.place) { depart = 'solo'; }
+  app.innerHTML = depart === 'titre' ? ecranTitre(parties) : depart === 'solo' ? ecranSolo(parties) : ecranNouvelle();
   caleFond();
+}
+function ecranTitre(parties) {
+  const prises = parties.filter(p => p.t), d = prises.find(p => p.n === +(lire('active') || lire('derniere')) && !p.casse);
+  return `<main class="ecran-t titre"><div class="t-gauche"><h1>Carrière<br>d'entraîneur</h1><p class="t-sous">Prends un club, compose ton équipe et gagne des titres.</p>
+    ${d ? `<button class="t-reprendre" data-ouvrir="${d.n}">${maillot(d.clubs[0], 40)}<span><b>Reprendre</b><small>${h(d.clubs.map(c => c.nom).join(', '))}${d.date ? ', ' + h(d.date) : ''}</small></span></button>` : ''}
+    </div><div class="t-choix">
+    <button class="t-carte" data-solo>${DESSIN_SOLO}<span><b>Jeu solo</b><small>${prises.length ? `${prises.length} partie${prises.length > 1 ? 's' : ''} sur ${EMPLACEMENTS.length}` : 'Ta carrière, à ton rythme'}</small></span></button>
+    <button class="t-carte" data-el="ouvrir">${DESSIN_LIGNE}<span><b>Jeu en ligne</b><small>Avec tes amis, chacun son club</small></span></button>
+    <div id="ligne-etat">${EL ? EL.rappel() : ""}</div></div>${PIED}</main>`;
+}
+function ecranSolo(parties) {
+  const der = +(lire('active') || lire('derniere'));
+  return `<main class="ecran-t"><header class="t-haut"><button data-titre aria-label="Retour">${icone('retour')}</button><h1>Jeu solo</h1><button data-importer>Importer une partie</button></header>
+    <div class="sauvs">${parties.map(p => !p.t ? `<div class="sauv vide"><button data-nouvelle="${p.n}"><i aria-hidden="true">+</i><b>Nouvelle partie</b><small>Emplacement ${p.n}</small></button></div>`
+      : `<div class="sauv${p.n === der ? ' der' : ''}"${p.casse ? '' : ` style="--c1:${h(p.clubs[0].couleurs[0])};--c2:${h(p.clubs[0].couleurs[1])}"`}><button data-ouvrir="${p.n}">${p.casse ? `<b>Partie ${p.n}</b><small>Cette partie ne peut pas être lue.</small>` : `<span class="sauv-m">${p.clubs.slice(0, 4).map(c => maillot(c, p.clubs.length > 1 ? 34 : 56)).join('')}</span><b>${h(p.clubs.map(c => c.nom).join(', '))}</b><small>${h(p.noms.join(', '))}</small><small>Saison ${saisonTexte(p.saison)}${p.rang ? ', ' + p.rang : ''}</small>${p.date ? `<small>${h(p.date)}</small>` : ''}`}<span class="sauv-go">Jouer</span></button><button class="sauv-x" data-effacer="${p.n}">Supprimer</button></div>`).join('')}</div></main>`;
+}
+function ecranNouvelle() {
+  const b = brouillon, c = M.champ(b.champ);
+  return `<main class="ecran-t neuve"><header class="t-haut"><button data-solo aria-label="Retour">${icone('retour')}</button><h1>Nouvelle partie</h1><button class="fort" data-commencer ${b.clubs.every(Boolean) ? '' : 'disabled'}>${b.clubs.every(Boolean) ? 'Commencer' : 'Choisis un club'}</button></header>
+  <div class="t-fiche pile">
+    <div class="rang bas">${b.noms.map((n, i) => `<label>${b.noms.length > 1 ? 'Entraîneur ' + (i + 1) : 'Ton nom'}<input id="nom${i}" data-nom="${i}" value="${h(n)}" maxlength="24"></label>`).join('')}
+      <label>Championnat<select id="champ">${options(LIGUES.map(x => [x.id, x.nom + ' (' + x.pays + ')']), b.champ)}</select></label>
+      ${b.noms.length < 4 ? '<button data-plus>Ajouter un entraîneur</button>' : ''}${b.noms.length > 1 ? '<button data-moins>Retirer le dernier</button>' : ''}</div>
+    ${b.noms.length > 1 ? `<p class="petit doux">Vous vous passez l'appareil dans la même partie. Touche un nom, puis son club.</p><div class="rang">${b.noms.map((n, i) => `<button data-actif="${i}" ${i === b.actif ? 'class="fort"' : ''}>${h(n)} : ${b.clubs[i] ? nomClub(b.clubs[i]) : 'à choisir'}</button>`).join('')}</div>` : ''}
+    ${c.monte ? `<p>Le but est de monter en ${h(M.champ(c.monte).nom)}. Les 2 premiers montent, les 3 suivants jouent les barrages.</p>` : ''}
+    <div class="clubs">${c.clubs.map(k => `<button data-club="${k.id}" aria-pressed="${b.clubs[b.actif] === k.id}" ${b.clubs.some((x, i) => x === k.id && i !== b.actif) ? 'disabled' : ''}>${maillot(k, 52)}<span>${h(k.nom)}</span>${k.verifie ? '' : '<span class="petit alerte">Effectif à vérifier</span>'}</button>`).join('')}</div></div></main>`;
 }
 function clicAccueil(t) {
   const b = brouillon, d = t.dataset;
+  if ('fermer' in d) return fen.close();
   if (d.ouvrir) return ouvrir(+d.ouvrir, lire('partie-' + d.ouvrir));
   if ('importer' in d) return importer();
+  if ('titre' in d || 'solo' in d) { accueil('solo' in d ? 'solo' : 'titre'); return scrollTo(0, 0); }
+  if (d.nouvelle) { Object.assign(b, { noms: [b.noms[0]], clubs: [null], actif: 0, place: +d.nouvelle }); accueil('nouvelle'); return scrollTo(0, 0); }
+  if (d.effacer) {
+    if (aEffacer !== d.effacer) { app.querySelectorAll('.sauv-x').forEach(x => { x.textContent = 'Supprimer'; x.classList.remove('sur'); }); aEffacer = d.effacer; t.textContent = 'Toucher encore'; t.classList.add('sur'); return; }
+    for (const k of ['active', 'derniere']) if (lire(k) === d.effacer) poser(k, null); poser('partie-' + d.effacer, null); poser('copie-' + d.effacer, null); accueil('solo'); return dire('Partie supprimée.');
+  }
+  if ('site' in d) { montrer(`<div class="pile"><h2>Jeu en ligne</h2><p>Les parties en ligne se jouent sur le site du jeu. Tes amis ouvrent le même lien, sans créer de compte.</p><p><a href="${SITE_EN_LIGNE}" target="_blank" rel="noopener">Ouvrir le site du jeu</a></p></div>`); return; }
   if ('plus' in d) { b.noms.push('Entraîneur ' + (b.noms.length + 1)); b.clubs.push(null); b.actif = b.noms.length - 1; }
   if ('moins' in d) { b.noms.pop(); b.clubs.pop(); b.actif = 0; }
   if (d.actif) b.actif = +d.actif;
   if (d.club) { b.clubs[b.actif] = d.club; const v = b.clubs.findIndex(x => !x); if (v >= 0) b.actif = v; }
   if ('commencer' in d) {
-    const n = +$('#place').value;
+    const n = b.place; if (!n || lire('partie-' + n)) return accueil('solo');
     etat = M.nouvellePartie(b.noms.map((nom, i) => ({ nom: nom.trim() || 'Entraîneur ' + (i + 1), club: b.clubs[i] })), Math.floor(Math.random() * 2 ** 31)); K.suivre(etat);
-    emplacement = n; moi = 0; page = 'accueil'; derniers = null; vue.comp = vue.club = vue.journee = null; poser('active', n); sauver(); scrollTo(0, 0); return dessiner();
+    emplacement = n; moi = 0; page = 'accueil'; derniers = null; vue.comp = vue.club = vue.journee = null; b.place = null; poser('active', n); poser('derniere', n); sauver(); scrollTo(0, 0); return dessiner();
   }
-  const y = scrollY; accueil(); scrollTo(0, y);
+  const y = scrollY; accueil('nouvelle'); scrollTo(0, y);
   if (d.club) $(`[data-club="${d.club}"]`)?.focus({ preventScroll: true });
 }
 function importer() {
   const i = document.createElement('input'); i.type = 'file'; i.accept = '.json,application/json';
-  i.onchange = async () => { const n = EMPLACEMENTS.find(n => !lire('partie-' + n)); if (!n) return dire('Les trois emplacements sont pris. Supprime d’abord une partie.'); if (!i.files[0]) return; const t = await i.files[0].text(); ouvrir(n, t); if (etat) sauver(); };
+  i.onchange = async () => { const n = EMPLACEMENTS.find(n => !lire('partie-' + n)); if (!n) return dire('Les cinq emplacements sont pris. Supprime d’abord une partie.'); if (!i.files[0]) return; const t = await i.files[0].text(); ouvrir(n, t); if (etat) sauver(); };
   i.click();
 }
 async function exporter() {
@@ -1812,7 +1848,7 @@ document.addEventListener('click', async ev => {
 });
 document.addEventListener('change', ev => {
   const t = ev.target;
-  if (!etat) { if (t.id === 'champ') { brouillon.champ = t.value; accueil(); } return; }
+  if (!etat) { if (t.id === 'champ') { brouillon.champ = t.value; accueil('nouvelle'); } return; }
   if (direct?.duel) { if (t.dataset.formdirect) agirDuel({ a: 'formation', f: t.value }); if (t.dataset.tactique) agirDuel({ a: 'tactique', v: t.value }); return; }
   if (direct) { const c = t.dataset.formdirect; if (c) { M.changerFormation(etat, direct.m, c, t.value); direct['sort' + c] = null; direct.t2d.placer(equipes2d(direct.m)); banc(); dire('Nouvelle formation : ' + t.value + '.'); } if (t.dataset.tactique) M.changerTactique(etat, direct.m, t.dataset.tactique, t.value); return; }
   const g = monG(), d = t.dataset;
@@ -1875,7 +1911,6 @@ let attente; document.addEventListener('input', ev => {
 });
 const fond = () => { lire('fond') ? document.documentElement.dataset.fond = 'clair' : delete document.documentElement.dataset.fond; };
 fond();
-const active = lire('active'), json = active && lire('partie-' + active);
 // Ce que la carrière en ligne utilise de cet écran.
 EL = globalThis.EnLigne?.brancher({ M, K, h, app, fen, LIGUES, lire, poser, dire, icone, maillot, montrer, dessiner, caleFond, monClub, Ves, duelEnCours: () => direct?.duel, direct: () => direct, etat: () => etat, futur: () => futurDe(moi),
   occupe: () => !!(direct || gala || parole || conf || course || fen.open && !$('.el-f', fen)), enMatch: () => !!(direct || parole || conf), duel: (x, canal) => { Gui.fermer(); if (fen.open) fen.close(); lancerDirect(canal); },
@@ -1884,5 +1919,5 @@ EL = globalThis.EnLigne?.brancher({ M, K, h, app, fen, LIGUES, lire, poser, dire
   quitterMatch: () => { if ($('#interview[open]')) Interview.fermer(); if (direct) cancelAnimationFrame(direct.image); direct = parole = conf = null; if (fen.open) fen.close(); },
   remplacer: (e, i, neuf) => { etat = e; emplacement = null; moi = i; if (neuf) { vue.comp = vue.club = vue.journee = vue.tour = vue.futurs = null; passe.length = 0; const r = etat.resultats; derniers = r ? { titre: 'Résultats du ' + dateLe(r.j, { day: 'numeric', month: 'long' }), blocs: r.blocs.slice().sort((a, b) => b.l.some(m => m.includes(monClub())) - a.l.some(m => m.includes(monClub()))) } : null; } else redessiner(); },
   arriver: () => { if (fen.open) fen.close(); page = etat.termine || mesMatchs().some(x => x.ligne.includes(monClub())) ? 'match' : 'accueil'; menuOuvert = false; scrollTo(0, 0); dessiner(); if (page !== 'match' || etat.termine) feter(); } }) || null;
-photosPretes.then(() => { if (EL?.invitation() || EL?.retour()) return; if (json) ouvrir(+active, json, true); else accueil(); });
+photosPretes.then(() => { if (EL?.invitation() || EL?.retour()) return; accueil(); });
 }
