@@ -8,9 +8,10 @@ const hachage = t => { let h = 2166136261; for (const c of String(t)) h = Math.i
 /* ----- Le but rejoué. Repère en mètres : x le long de la ligne de but, y distance à cette ligne, z hauteur. ----- */
 class RejeuBut {
   // but : { geste, d (distance), cle } ; tenues : { att: [couleur, couleur2], def: [couleur, couleur2] } ; num : numéro du buteur
-  constructor(toile, but, tenues, num) {
+  // scene : rend la scène 3D du match, ou rien. Sans 3D, le but est dessiné à plat.
+  constructor(toile, but, tenues, num, nom, scene) {
     this.toile = toile; this.c = toile.getContext('2d'); this.but = but; const [a, b] = tenues.att; let [c, d] = tenues.def; if (ecart(a, c) < 150) [c, d] = ecart(a, d) >= 150 ? [d, c] : [lum(a) > 128 ? '#1b2430' : '#f4f4f4', c];
-    this.t = { a: [a, b], d: [c, d], g: ['#f59e0b', '#1b2430'] }; this.num = num; const h = k => hachage(but.cle + k); this.s = h('s') < .5 ? -1 : 1; this.h = h; this.creer(); this.horloge = 0;
+    this.t = { a: [a, b], d: [c, d], g: ['#f59e0b', '#1b2430'] }; this.num = num; this.nom = nom; this.scene = scene; const h = k => hachage(but.cle + k); this.s = h('s') < .5 ? -1 : 1; this.h = h; this.creer(); this.horloge = 0;
   }
   creer() {
     const s = this.s, h = this.h, coin = [(h('c') < .5 ? -1 : 1) * 3.15, 0, 2.02 + h('z') * .14], D = this.but.d || 20, A = [], B = [], act = (eq, cles, o = {}) => (A.push({ eq, cles, ...o }), A[A.length - 1]), vol = (t0, t1, de, a, arc = 0, courbe = 0) => B.push({ t0, t1, de, a, arc, courbe }), tenu = (t0, t1, qui, dx = .45, dy = -.55) => B.push({ t0, t1, qui, dx, dy });
@@ -58,14 +59,29 @@ class RejeuBut {
   // Ralenti pendant le tir.
   temps(h) { const a = this.tir - .22, b = this.entree + .1; if (h < a) return h; const r = .36, dr = (b - a) / r; return h < a + dr ? a + (h - a) * r : b + (h - a - dr); }
   get total() { const a = this.tir - .22, b = this.entree + .1; return a + (b - a) / .36 + this.duree - b; }
-  demarrer(fini, boucle) {
-    this.arreter(); this.horloge = 0; let av = 0; const pas = ms => { const dt = av ? Math.min(.05, (ms - av) / 1000) : 0; av = ms; this.horloge += dt; this.dessiner(this.temps(this.horloge)); if (this.horloge >= this.total) { fini?.(); fini = null; if (!boucle) { this.image = 0; return; } this.horloge = 0; } this.image = requestAnimationFrame(pas); }; this.image = requestAnimationFrame(pas);
+  // Attend la scène 3D, quatre secondes au plus.
+  async preparer3d() {
+    const S = this.scene?.(); if (!S || this.trois) return; const essai = this.essai = {}; let ok = false; try { ok = await Promise.race([S.preparer(), new Promise(r => setTimeout(r, 4000))]); } catch { } if (!ok || this.essai !== essai || !this.toile.isConnected) return; this.trois = S; S.emprunt = true; S.toile.hidden = false; this.toile.after(S.toile);
   }
-  arreter() { if (this.image) cancelAnimationFrame(this.image); this.image = 0; }
+  demarrer(fini, boucle) {
+    this.arreter(); this.horloge = 0; if (this.scene) { this.dessiner(0); const e = this.preparer3d(), q = this.essai; e.then(() => { if (this.essai === q && q) this.lancer(fini, boucle); }); if (!q) this.lancer(fini, boucle); } else this.lancer(fini, boucle);
+  }
+  async figer(t) { this.arreter(); this.dessiner(t); await this.preparer3d(); if (this.trois) this.dessiner(t); }
+  lancer(fini, boucle) {
+    let av = 0; const pas = ms => { const dt = av ? Math.min(.05, (ms - av) / 1000) : 0; av = ms; this.horloge += dt; this.dessiner(this.temps(this.horloge)); if (this.horloge >= this.total) { fini?.(); fini = null; if (!boucle) { this.image = 0; return; } this.horloge = 0; } this.image = requestAnimationFrame(pas); }; this.image = requestAnimationFrame(pas);
+  }
+  arreter() { if (this.image) cancelAnimationFrame(this.image); this.image = 0; this.essai = null; if (this.trois) { this.trois.rendre(); this.trois = null; } }
+  // Caméra : derrière l'attaque, puis elle se rapproche du but pendant le tir. bas : plus près du terrain, pour la 3D.
+  camera(t, W, H, bas) {
+    const s = this.s, k = doux((t - this.tir + .5) / (this.vole + .7)), S = this.suivi(Math.min(t, this.tir));
+    return [[melange(-s * 4 + S[0] * .32, this.fin[0] * -.7, k), melange(Math.max(S[1], 14) + (bas ? 15.5 : 19.5), this.cam[0] - (bas ? 5 : 0), k), melange(bas ? 5.2 : 8.8, this.cam[1] - (bas ? 1.1 : 0), k)], [melange(S[0] * (bas ? .85 : .62), this.fin[0] * .55, k), melange(Math.max(5, S[1] * (bas ? .72 : .6)), 0, k), melange(.8, 1.5, k)], Math.min(H * 2.05, Math.max(W * 1.02, Math.min(W * 1.45, H * .95))) * melange(1, 1.14, k)];
+  }
+  sauter(a, t) { return a.bond && t > a.bond[0] && t < a.bond[1] ? Math.sin((t - a.bond[0]) / (a.bond[1] - a.bond[0]) * Math.PI) * a.bond[2] : 0; }
+  pivoter(a, t) { let ang = 0; if (a.pivot) { const [t0, t1, t2, A] = a.pivot; ang = t < t0 ? 0 : t < t1 ? A * doux((t - t0) / (t1 - t0)) : t < t2 ? A : a.reste ? A * (1 - doux((t - t2) / .8)) : A * (1 - doux((t - t2) / .4)); if (!a.reste && t >= t1 && t < t2) ang = A * (1 - doux((t - t1) / (t2 - t1))); } return ang; }
   dessiner(t) {
+    if (this.trois) { if (this.trois.rejouer(this, t)) return; this.trois.rendre(); this.trois = null; }
     const T = this.toile, r = T.getBoundingClientRect(), dpr = Math.min(2, racine.devicePixelRatio || 1), W = Math.round(r.width * dpr) || T.width, H = Math.round(r.height * dpr) || T.height; if (T.width !== W || T.height !== H) { T.width = W; T.height = H; } const c = this.c, s = this.s;
-    // Caméra : derrière l'attaque, puis elle se rapproche du but pendant le tir.
-    const k = doux((t - this.tir + .5) / (this.vole + .7)), B = this.ballon(t), S = this.suivi(Math.min(t, this.tir)), P = [melange(-s * 4 + S[0] * .32, this.fin[0] * -.7, k), melange(Math.max(S[1], 14) + 19.5, this.cam[0], k), melange(8.8, this.cam[1], k)], Q = [melange(S[0] * .62, this.fin[0] * .55, k), melange(Math.max(5, S[1] * .6), 0, k), melange(.8, 1.5, k)], f = Math.min(H * 2.05, Math.max(W * 1.02, Math.min(W * 1.45, H * .95))) * melange(1, 1.14, k);
+    const B = this.ballon(t), [P, Q, f] = this.camera(t, W, H);
     const n = v => { const l = Math.hypot(...v); return v.map(x => x / l); }, d = n([Q[0] - P[0], Q[1] - P[1], Q[2] - P[2]]), u0 = n([d[1], -d[0], 0]), u1 = [u0[1] * d[2] - u0[2] * d[1], u0[2] * d[0] - u0[0] * d[2], u0[0] * d[1] - u0[1] * d[0]];
     const pr = (x, y, z = 0) => { const v = [x - P[0], y - P[1], z - P[2]], q = Math.max(.6, v[0] * d[0] + v[1] * d[1] + v[2] * d[2]); return [W / 2 + f * (v[0] * u0[0] + v[1] * u0[1] + v[2] * u0[2]) / q, H / 2 - f * (v[0] * u1[0] + v[1] * u1[1] + v[2] * u1[2]) / q, f / q]; };
     const poly = (l, col) => { c.fillStyle = col; c.beginPath(); l.forEach((p, i) => { const q = pr(...p); i ? c.lineTo(q[0], q[1]) : c.moveTo(q[0], q[1]); }); c.fill(); }, trait = (l, e, col) => { c.strokeStyle = col; for (let i = 1; i < l.length; i++) { const a = pr(...l[i - 1]), b = pr(...l[i]); if (a[2] > f / 1.5 || b[2] > f / 1.5) continue; c.lineWidth = Math.max(.7 * dpr, e * (a[2] + b[2]) / 2); c.beginPath(); c.moveTo(a[0], a[1]); c.lineTo(b[0], b[1]); c.stroke(); } };
@@ -91,7 +107,7 @@ class RejeuBut {
   }
   // Un joueur : silhouette stylisée aux couleurs du club, sans visage.
   figure(a, pr, x, y, v, t) {
-    const c = this.c, [px, py, m] = pr(x, y, 0), [c1, c2] = this.t[a.eq], b = a.bond && t > a.bond[0] && t < a.bond[1] ? Math.sin((t - a.bond[0]) / (a.bond[1] - a.bond[0]) * Math.PI) * a.bond[2] : 0; let ang = 0; if (a.pivot) { const [t0, t1, t2, A] = a.pivot; ang = t < t0 ? 0 : t < t1 ? A * doux((t - t0) / (t1 - t0)) : t < t2 ? A : a.reste ? A * (1 - doux((t - t2) / .8)) : A * (1 - doux((t - t2) / .4)); if (!a.reste && t >= t1 && t < t2) ang = A * (1 - doux((t - t1) / (t2 - t1))); }
+    const c = this.c, [px, py, m] = pr(x, y, 0), [c1, c2] = this.t[a.eq], b = this.sauter(a, t), ang = this.pivoter(a, t);
     c.save(); c.fillStyle = '#0005'; c.beginPath(); c.ellipse(px, py, m * .48, m * .16, 0, 0, 7); c.fill(); if (a === this.buteur) { c.strokeStyle = '#ffd60a'; c.lineWidth = Math.max(1.5, m * .06); c.beginPath(); c.ellipse(px, py, m * .62, m * .22, 0, 0, 7); c.stroke(); }
     c.translate(px, py - (b + .92) * m); c.rotate(ang); c.scale(m, m); const ph = t * (3 + v * 1.3) + x, j = Math.min(.42, v * .07), al = Math.abs(ang) > .6 ? .5 : 0; c.lineCap = c.lineJoin = 'round';
     for (const q of [1, -1]) { const w = Math.sin(ph) * j * q + al * q * .6, pli = Math.max(0, Math.cos(ph) * q) * j * .6; c.strokeStyle = lum(c2) > 60 ? c2 : c1; c.lineWidth = .15; c.beginPath(); c.moveTo(q * .09, 0); c.lineTo(q * .1 + w * .5, .42); c.lineTo(q * .1 + w, .84 - pli); c.stroke(); c.strokeStyle = '#0b1220'; c.lineWidth = .12; c.beginPath(); c.moveTo(q * .1 + w, .86 - pli); c.lineTo(q * .1 + w + .03 * q, .9 - pli); c.stroke(); }

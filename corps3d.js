@@ -13,6 +13,7 @@ const TORSE = [[.612, .062, .064, -.012, 2], [.598, .074, .074, -.01, 2], [.575,
 const torse = y => { let i = 0; while (i < TORSE.length - 2 && y < TORSE[i + 1][0]) i++; const a = TORSE[i], b = TORSE[i + 1], k = (a[0] - y) / (a[0] - b[0]); return a.map((v, q) => mix(v, b[q], k)); };
 const bord = (a, rx, rz, p) => { const s = Math.sin(a), c = -Math.cos(a), f = v => Math.sign(v) * Math.pow(Math.abs(v), 2 / p); return [rx * f(s), rz * f(c)]; }; // a = 0 : dans le dos, a = π : devant
 
+const visageJoueur = () => ({ graine: 12, peau, nez: 1, arcade: 1, creux: .85, pli: .6, levre: .9, cernes: .6, rides: .15, barbe: .8, poil: '40,26,20', sourcil: '34,22,16', cheveu: [40, 27, 19], racine: .95, ligne: racine.Visage3D.ligne(.06, .012, 0) });
 function geometrie(T) {
   const pos = [], uv = [], idx = [], os = [], poids = [], coutures = [];
   const poser = (x, y, z, u, v, [a, b = 0, k = 0]) => { pos.push(x, y, z); uv.push(u, v); os.push(a, b, 0, 0); poids.push(1 - k, k, 0, 0); return pos.length / 3 - 1; };
@@ -46,11 +47,11 @@ function geometrie(T) {
   }
   // Cou
   tendre([[0, 1.66, -.006, .05, .054, 2, [2]], [0, 1.61, -.008, .051, .055, 2, [1, 2, .6]], [0, 1.565, -.01, .054, .058, 2, [1, 2, .15]], [0, 1.52, -.01, .054, .056, 2, [1]]], 16, Z.peau);
-  // Tête sculptée à partir d'une boule, puis les cheveux par-dessus. Même visage inventé que celui des interviews.
-  const forme = (x, y, z, e = 0) => { const av = pas(z, .1, .7), ax = Math.abs(x), bas = pas(-y, .1, 1), l = (1 - .1 * bas) * (1 + .27 * bosse(y, -.66, .27) - .05 * bosse(y, .75, .3)); let X = x * .0785 * l, Y = y * .114, q = z * (z > 0 ? .092 : .1) * (1 - .06 * bas); q += av * (.028 * bosse(x, 0, .13 + .05 * pas(-y, 0, .2)) * pas(-y, -.2, .16) * (1 - pas(-y, .2, .32)) - .01 * bosse(ax, .42, .2) * bosse(y, .13, .12) + .006 * bosse(y, .3, .1) * bosse(ax, .35, .4) + .0045 * bosse(ax, .5, .2) * bosse(y, -.2, .2) + .007 * bosse(y, -.5, .12) * bosse(x, 0, .35) + .014 * bosse(y, -.84, .2) * bosse(x, 0, .42)); const n = 1 + e / .1; return [X * n, Y * n, q * n]; };
-  const boule = (n, m, [u0, v0, u1, v1], f, garde = () => true) => { const d = pos.length / 3; for (let i = 0; i <= m; i++) { const th = i / m * Math.PI; for (let j = 0; j <= n; j++) { const a = j / n * Math.PI * 2, x = Math.sin(th) * Math.sin(a), z = -Math.sin(th) * Math.cos(a), y = Math.cos(th), p = f(x, y, z); poser(p[0], TETE + p[1], p[2] + .008, mix(u0, u1, j / n), mix(v1, v0, i / m), [2]); } coutures.push([d + i * (n + 1), d + i * (n + 1) + n]); } for (let i = 0; i < m; i++) for (let j = 0; j < n; j++) { const a = d + i * (n + 1) + j, b = a + n + 1; if (garde(i / m, j / n)) idx.push(a, a + 1, b, b, a + 1, b + 1); } };
-  boule(44, 36, Z.tete, (x, y, z) => forme(x, y, z));
-  boule(40, 26, Z.cheveux, (x, y, z) => { const cote = pas(Math.abs(x), .55, .9), ligne = z > 0 ? .62 + (.02 - .62) * cote * (1 - z * .4) : .02 - .5 * pas(-z, .05, .7), k = pas(y - ligne, -.03, .12); return forme(x, y, z, k ? -.004 + k * (.012 + .008 * pas(y, .5, 1)) : -.01); }, i => i < .75);
+  // Tête : le même visage inventé pour tous, sculpté dans visage3d.js, puis les cheveux par-dessus.
+  const F = racine.Visage3D, V = visageJoueur();
+  const boule = (n, rangs, f) => { const d = pos.length / 3; rangs.forEach((q, i) => { for (let j = 0; j <= n; j++) f(j / n, q); coutures.push([d + i * (n + 1), d + i * (n + 1) + n]); }); for (let i = 0; i < rangs.length - 1; i++) for (let j = 0; j < n; j++) { const a = d + i * (n + 1) + j, b = a + n + 1; idx.push(a, a + 1, b, b, a + 1, b + 1); } }, dans = ([u0, v0, u1, v1], s, q) => [mix(u0, u1, s), mix(v1, v0, q / 19)];
+  boule(56, Array.from({ length: 58 }, (_, i) => i / 3), (s, q) => { const p = F.visage(s, q, q < 13 ? 1 : -1, 0, {}, V); poser(p[0], TETE + p[1], p[2] + .004, ...dans(Z.tete, s, q), [2]); });
+  boule(48, Array.from({ length: 34 }, (_, i) => i * .46), (s, q) => { const p = F.visage(s, q, 1, 0, {}, V), k = pas(V.ligne(s, q), .35, 1), e = k ? .002 + k * mix(.0035, .014, pas(p[1], .02, .09)) : -.006, m = 1 + e / .09; poser(p[0] * m, TETE + p[1] * m + k * .002, (p[2] + .008) * m - .004, ...dans(Z.cheveux, s, q), [2]); });
   for (const c of [-1, 1]) tendre([[-.012, .001, .004], [-.008, .006, .017], [0, .009, .024], [.008, .007, .018], [.013, .001, .004]].map(([z, w, h]) => [c * .0775, TETE + .004, z - .002, w, h, 2, [2]]), 10, Z.peau, { debout: false });
   const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new T.Float32BufferAttribute(uv, 2)); g.setAttribute('skinIndex', new T.Uint16BufferAttribute(os, 4)); g.setAttribute('skinWeight', new T.Float32BufferAttribute(poids, 4)); g.setIndex(idx); g.computeVertexNormals();
   const N = g.attributes.normal; for (const [a, b] of coutures) { const v = [0, 1, 2].map(q => N.array[a * 3 + q] + N.array[b * 3 + q]), l = Math.hypot(...v) || 1; for (const k of [a, b]) N.setXYZ(k, v[0] / l, v[1] / l, v[2] / l); }
@@ -64,6 +65,13 @@ function flocage(T) {
 /* ----- Les images de la tenue ----- */
 const lum = c => { const n = parseInt(c.slice(1), 16); return ((n >> 16) * 299 + ((n >> 8) & 255) * 587 + (n & 255) * 114) / 1000; };
 const TAILLE = 1024, cadre = ([u0, v0, u1, v1]) => [u0 * TAILLE, (1 - v1) * TAILLE, (u1 - u0) * TAILLE, (v1 - v0) * TAILLE], peau = '#b98662', noir = 'rgba(0,0,0,';
+// Le visage dessiné, une seule fois pour toutes les tenues : peau, sourcils, bouche, puis les yeux.
+let dessin = null;
+function figure() {
+  if (dessin) return dessin; const F = racine.Visage3D, { map: c } = F.peindre(visageJoueur(), (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return { c, x: c.getContext('2d', { willReadFrequently: true }) }; }), x = c.getContext('2d'), px = F.LW / 2 / .135;
+  for (const s of [-1, 1]) { const [u, v] = F.surImage(s * F.OEIL[0], F.OEIL[1] - .0005), a = .0118 * px, d = (v - F.surImage(s * F.OEIL[0], F.OEIL[1] + .0048)[1]) || 1, rx = .0052 * px; x.save(); x.beginPath(); x.ellipse(u, v, a, d, 0, 0, 7); x.fillStyle = '#efeae2'; x.fill(); x.clip(); x.fillStyle = '#33200f'; x.beginPath(); x.ellipse(u, v - d * .08, rx, d * 1.05, 0, 0, 7); x.fill(); x.fillStyle = '#070504'; x.beginPath(); x.ellipse(u, v - d * .08, rx * .48, d * .5, 0, 0, 7); x.fill(); x.fillStyle = '#fff'; x.beginPath(); x.ellipse(u + rx * .35, v - d * .45, rx * .2, d * .2, 0, 0, 7); x.fill(); x.fillStyle = 'rgba(20,10,8,.35)'; x.fillRect(u - a, v - d, a * 2, d * .55); x.restore(); x.strokeStyle = 'rgba(28,16,11,.95)'; x.lineWidth = 6; x.lineCap = 'round'; x.beginPath(); x.ellipse(u, v + 2, a * 1.05, d * 1.1, 0, Math.PI * 1.05, Math.PI * 1.95); x.stroke(); x.strokeStyle = 'rgba(90,45,32,.45)'; x.lineWidth = 4; x.beginPath(); x.ellipse(u, v, a * 1.02, d * 1.08, 0, Math.PI * .1, Math.PI * .9); x.stroke(); }
+  const y = document.createElement('canvas'); y.width = 1024; y.height = 512; const z = y.getContext('2d'); z.imageSmoothingQuality = 'high'; z.drawImage(c, 0, 0, 1024, 512); c.width = c.height = 0; return dessin = y;
+}
 function tenue(T, { haut, bas, chaussettes, bord: b, gants }, h) {
   const c = document.createElement('canvas'); c.width = c.height = TAILLE; const x = c.getContext('2d'), R = (z, col) => { const [X, Y, W, H] = cadre(z); x.fillStyle = col; x.fillRect(X - 3, Y - 3, W + 6, H + 6); return [X, Y, W, H]; }, dans = ([X, Y, W, H], f) => { x.save(); x.beginPath(); x.rect(X, Y, W, H); x.clip(); f(X, Y, W, H); x.restore(); };
   x.fillStyle = peau; x.fillRect(0, 0, TAILLE, TAILLE); const pres = Math.abs(lum(b) - lum(haut)) < 26 ? (lum(haut) > 130 ? '#1b2431' : '#eef2f7') : b;
@@ -79,12 +87,7 @@ function tenue(T, { haut, bas, chaussettes, bord: b, gants }, h) {
   dans(R(Z.peau, peau), (X, Y, W, H) => { ombre(X, Y, W, H * .35, .3, 0); if (gants) { x.fillStyle = gants; x.fillRect(X, Y + H * .66, W, H * .34); x.fillStyle = 'rgba(0,0,0,.25)'; x.fillRect(X, Y + H * .66, W, H * .03); } });
   dans(R(Z.cheveux, '#2a1c14'), (X, Y, W, H) => { for (let i = 0; i < 220; i++) { x.fillStyle = h() < .5 ? 'rgba(90,62,44,.35)' : 'rgba(10,6,4,.4)'; x.fillRect(X + h() * W, Y + h() * H, 1.5, H * .3); } });
   dans(R(Z.pied, '#e9edf2'), (X, Y, W, H) => { x.fillStyle = '#12161d'; x.fillRect(X, Y, W, H * .42); x.fillRect(X, Y, W * .16, H); x.fillRect(X + W * .84, Y, W * .16, H); x.fillStyle = '#c9ced6'; for (let i = 0; i < 5; i++) x.fillRect(X + W * .42, Y + H * (.42 + i * .07), W * .16, H * .022); });
-  // Visage : u = .5 devant. Les yeux, les sourcils, la bouche et une barbe très courte.
-  dans(R(Z.tete, peau), (X, Y, W, H) => {
-    const px = u => X + (.5 + u) * W, py = v => Y + v * H, rond = (u, v, a, d, col, fl = 0) => { x.save(); x.translate(px(u), py(v)); x.scale(a * W, d * H); if (fl) { const g = x.createRadialGradient(0, 0, 0, 0, 0, 1.35); g.addColorStop(0, col); g.addColorStop(.45, col); g.addColorStop(1, col.replace(/[\d.]+\)$/, '0)')); x.fillStyle = g; } else x.fillStyle = col; x.beginPath(); x.arc(0, 0, fl ? 1.35 : 1, 0, 7); x.fill(); x.restore(); };
-    ombre(X, Y + H * .86, W, H * .14, 0, .3); rond(0, .68, .1, .075, 'rgba(60,38,28,.1)', 7); rond(-.19, .62, .05, .13, 'rgba(60,38,28,.06)', 8); rond(.19, .62, .05, .13, 'rgba(60,38,28,.06)', 8); rond(0, .6, .055, .012, 'rgba(60,38,28,.12)', 3); rond(-.11, .56, .035, .04, 'rgba(200,95,70,.13)', 6); rond(.11, .56, .035, .04, 'rgba(200,95,70,.13)', 6);
-    for (const s of [-1, 1]) { rond(s * .069, .455, .036, .034, 'rgba(70,38,25,.4)', 4); rond(s * .069, .457, .021, .0165, '#efece6'); rond(s * .067, .457, .0092, .0165, '#2c1c12'); rond(s * .064, .451, .0024, .004, '#fff'); x.strokeStyle = 'rgba(40,22,14,.85)'; x.lineWidth = 2.4; x.beginPath(); x.ellipse(px(s * .069), py(.459), .0225 * W, .02 * H, 0, Math.PI * 1.08, Math.PI * 1.92); x.stroke(); x.strokeStyle = 'rgba(38,24,16,.9)'; x.lineWidth = 5; x.lineCap = 'round'; x.beginPath(); x.moveTo(px(s * .038), py(.405)); x.quadraticCurveTo(px(s * .075), py(.38), px(s * .108), py(.412)); x.stroke(); rond(s * .017, .575, .007, .008, 'rgba(60,30,20,.4)', 1.5); }
-    rond(0, .662, .04, .013, '#9c5b4b'); x.strokeStyle = 'rgba(70,30,24,.9)'; x.lineWidth = 1.8; x.beginPath(); x.moveTo(px(-.04), py(.662)); x.quadraticCurveTo(px(0), py(.667), px(.04), py(.662)); x.stroke(); });
+  { const [X, Y, W, H] = cadre(Z.tete); x.drawImage(figure(), X, Y, W, H); }
   const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; t.anisotropy = 8; return t;
 }
 // Relief du tissu : des plis dessinés en gris, transformés en pentes. Une seule image pour toutes les tenues.

@@ -51,7 +51,7 @@ function ballon(P, t) {
 
 // Chargement unique, seulement quand un match commence : la bibliothèque, puis les joueurs et le stade.
 let lib = null; const fichier = (nom, la) => new Promise((ok, non) => { if (racine[la]) return ok(); const s = document.createElement('script'); s.src = nom; s.onload = () => racine[la] ? ok() : non(new Error(nom)); s.onerror = () => { lib = null; s.remove(); non(new Error(nom)); }; document.head.append(s); });
-const charger = () => lib ||= Promise.all([fichier('trois.js?v=0b37a596', 'Trois'), fichier('corps3d.js?v=853aa03a', 'Corps3D'), fichier('stade3d.js?v=4e7265c7', 'Stade3D')]);
+const charger = () => lib ||= Promise.all([fichier('trois.js?v=0b37a596', 'Trois'), fichier('visage3d.js?v=6d04954b', 'Visage3D'), fichier('corps3d.js?v=b3eb5ac6', 'Corps3D'), fichier('stade3d.js?v=4e7265c7', 'Stade3D')]);
 
 class Scene3D {
   constructor() { this.pret = false; this.plan = null; this.leger = this.vues = 0; this.toile = document.createElement('canvas'); this.toile.id = 'trois'; this.toile.hidden = true; this.toile.setAttribute('role', 'img'); this.toile.setAttribute('aria-label', 'Action du match en 3D'); }
@@ -85,16 +85,24 @@ class Scene3D {
     habille(C[0], E.att, E.tireur.num, E.tireur.nom); this.vestiaire.habiller(C[1], { haut: E.ga, bas: '#1a2230', chaussettes: E.ga, bord: '#1a2230', gants: '#eef2f6' }, 1);
     for (let i = 0; i < 4; i++) habille(C[2 + i], E.att, na[i]); for (let i = 0; i < 6; i++) habille(C[6 + i], E.def, nd[i]); habille(C[12], E.def, 20); this.stade.couleurs(E.att, E.def, suite);
   }
+  // La foulée suit la vraie vitesse du joueur.
+  courir(c, t, x, z, ry, plus = {}) { const d = c.dernier && c.dernier.t <= t ? c.dernier : null; let v = 0; if (d && t > d.t) v = borne(Math.hypot(x - d.x, z - d.z) / (t - d.t) / 6, 0, 1); else if (d) v = d.v; const w = d ? mix(d.v, v, .35) : v, ph = (d ? d.ph : 0) + (d ? t - d.t : 0) * (5 + 7 * w); c.dernier = { x, z, t, v: w, ph }; this.tenir(c, x, z, ry, { v: w, ph, repos: t * 2 + x, ...plus }); }
+  // Jambe de frappe. f : temps depuis le tir.
+  frapper(S, f) { if (f <= -.24 || f >= .42) return; const j = S.jambes[1], a = f < 0 ? mix(0, 1.05, doux((f + .24) / .15)) : 0; j.e.rotation.x = f > .13 ? mix(-1.35, 0, doux((f - .13) / .29)) : f < -.09 ? a : f < 0 ? mix(1.05, .5, doux((f + .09) / .09)) : mix(.5, -1.35, doux(f / .13)); j.ge.rotation.x = f < 0 ? 1.3 * doux((f + .24) / .14) * (1 - doux((f + .07) / .1) * .7) : .15; S.jambes[0].e.rotation.x = f < 0 ? -.35 : .1; S.jambes[0].ge.rotation.x = .3; S.axe.rotation.x = .12; S.bras[0].e.rotation.set(-.9, 0, -.9); S.bras[1].e.rotation.set(.8, 0, .5); }
+  brasLeves(S, m) { S.bras.forEach((q, i) => { q.e.rotation.set(-.35 * m, 0, (i ? 1 : -1) * mix(.2, 2.45, m)); q.co.rotation.set(-.15, 0, 0); }); S.tete.rotation.x = -.25 * m; }
+  // Le ballon pousse le filet. i0 : temps depuis le contact, négatif avant.
+  pousser(i0, fx, fy) { if (i0 <= 0 && !this.gonfle) return; const g = this.filet.geometry.attributes.position, a = i0 > 0 ? .62 * Math.exp(-2.1 * i0) * Math.cos(Math.max(0, i0 - .1) * 7) * Math.min(1, i0 * 12) : 0, R = this.repos, B = g.array; for (let i = 0; i < R.length; i += 3) { const d2 = ((R[i] - fx) ** 2 + (R[i + 1] - fy) ** 2) / 1.5, w = R[i + 2] < -.3 && Math.abs(R[i]) < POTEAU - .01 && R[i + 1] > .05 ? Math.exp(-d2) * a : 0; B[i + 2] = R[i + 2] - w; B[i + 1] = R[i + 1] + w * .15; } g.needsUpdate = true; this.gonfle = i0 > 0; }
+  eclairer(lx, lz, cx, cz, dz = 16) { this.lampe.position.set(lx - 14, 26, lz + dz); this.lampe.target.position.set(lx, 0, lz); const e = Math.atan2(cx - lx, cz - lz) + 2.6; this.contre.position.set(lx + Math.sin(e) * 20, 13, lz + Math.cos(e) * 20); this.contre.target.position.set(lx, 1, lz); }
   pose(t) {
     const P = this.plan, C = this.corps, b = ballon(P, t), ux = P.x / P.d, uz = P.z / P.d, vers = Math.atan2(-ux, -uz), apres = t - P.T1, joie = P.but && apres > 0, F = P.fin3, cot = P.cote; this.b = b; this.balle.position.set(b.x, b.y, b.z); this.balle.rotation.set(-b.r, b.r * .3, 0);
-    const regarde = (x, z) => Math.atan2(b.x - x, b.z - z), pasc = (c, x, z, ry, plus = {}) => { const d = c.dernier; let v = 0; if (d && t > d.t) v = borne(Math.hypot(x - d.x, z - d.z) / (t - d.t) / 6, 0, 1); else if (d && t === d.t) v = d.v; const w = d ? mix(d.v, v, .35) : v, ph = (d ? d.ph : 0) + (d ? Math.max(0, t - d.t) : 0) * (5 + 7 * w); c.dernier = { x, z, t, v: w, ph }; this.tenir(c, x, z, ry, { v: w, ph, repos: t * 2 + x, ...plus }); };
+    const regarde = (x, z) => Math.atan2(b.x - x, b.z - z), pasc = (c, x, z, ry) => this.courir(c, t, x, z, ry);
     // Le tireur : il prend son élan, frappe, puis fête ou se prend la tête.
     const S = C[0], lat = { x: uz, z: -ux }, pied = .24, ax = P.x + ux * .5 - lat.x * pied, az = P.z + uz * .5 - lat.z * pied, elan = P.genre === 'pen' ? 3.6 : P.genre === 'cf' ? 4.2 : 4.8, dep = P.genre ? P.T0 - .95 : 0, k = P.genre ? borne((t - dep) / (P.T0 - dep), 0, 1) : t / P.T0, r = elan * (1 - Math.min(1, P.genre ? k * k * .35 + k * .65 : k)), ecart = P.genre ? r * .42 : 0;
     let sx = ax + ux * r - lat.x * ecart, sz = az + uz * r - lat.z * ecart, ry = Math.atan2(P.x - sx - ux * .8, P.z - sz - uz * .8); if (t > P.T0) { const q = Math.min(.5, t - P.T0); sx -= ux * q * 1.5; sz -= uz * q * 1.5; ry = vers; }
     if (joie) { const q = Math.max(0, apres - .55), rr = q * 4.6; sx = ax - ux * .75 + cot * rr * .55; sz = az - uz * .75 + rr * .5 * (P.z < 13 ? 1 : -.2); ry = mix(vers, vers > 0 ? .5 * cot : -.5 * cot, 0); ry = q > 0 ? cot * .9 : vers; }
-    pasc(S, sx, sz, ry); const f = t - P.T0; if (f > -.24 && f < .42) { const j = S.jambes[1], a = f < 0 ? mix(0, 1.05, doux((f + .24) / .15)) : mix(1.05, -1.35, doux(f / .13)); const s = f > .13 ? mix(-1.35, 0, doux((f - .13) / .29)) : f < -.09 ? a : f < .0 ? mix(1.05, .5, doux((f + .09) / .09)) : mix(.5, -1.35, doux(f / .13)); j.e.rotation.x = s; j.ge.rotation.x = f < 0 ? 1.3 * doux((f + .24) / .14) * (1 - doux((f + .07) / .1) * .7) : .15; S.jambes[0].e.rotation.x = f < 0 ? -.35 : .1; S.jambes[0].ge.rotation.x = .3; S.axe.rotation.x = .12; S.bras[0].e.rotation.set(-.9, 0, -.9); S.bras[1].e.rotation.set(.8, 0, .5); }
-    if (joie && apres > .3) { const m = doux((apres - .3) / .3); S.bras.forEach((q, i) => { q.e.rotation.set(-.35 * m, 0, (i ? 1 : -1) * mix(.2, 2.45, m)); q.co.rotation.set(-.15, 0, 0); }); S.tete.rotation.x = -.25 * m; }
-    if (!P.but && apres > .25) { const m = doux((apres - .25) / .35); S.bras.forEach((q, i) => { q.e.rotation.set(-2.5 * m, 0, (i ? -1 : 1) * .35 * m); q.co.rotation.set(-2.1 * m, 0, 0); }); S.tete.rotation.x = .35 * m; }
+    pasc(S, sx, sz, ry); this.frapper(S, t - P.T0);
+    if (joie && apres > .3) this.brasLeves(S, doux((apres - .3) / .3));
+    if (!P.but && apres > .25) { const m = doux((apres - .25) / .35); S.bras.forEach((q, i) => { const c = i ? m : -m; q.e.rotation.set(-2.65 * m, 0, .41 * c); q.co.rotation.set(-.78 * m, .38 * c, -1.15 * c); }); S.tete.rotation.x = .35 * m; }
     // Le gardien : petits pas sur sa ligne, puis plongeon.
     const Ga = C[1], q = P.gar, t0 = P.T1 - Math.min(.62, P.vol * .8), dv = borne((t - t0) / (P.T1 - t0), 0, 1), dx = q.x - P.gx, roul = -Math.sign(dx) * borne(Math.abs(dx) / 2.1, 0, 1) * (q.y < 1.1 ? 1.45 : 1.15), kx = Math.sin(roul), ky = Math.cos(roul), e = 1 - Math.pow(1 - dv, 1.6), chute = Math.max(0, t - P.T1), zg = mix(.55, .4, e);
     this.tenir(Ga, 0, zg, 0, { v: dv ? 0 : .16, ph: t * 9, penche: dv ? 0 : .28 }); const an = roul * doux(dv * 1.15), porte = 1.42, hx = q.x + kx * porte, hy = Math.max(.26, q.y - ky * porte); let gx = mix(P.gx, hx, e), gy = mix(.88, hy, e) + Math.sin(dv * Math.PI) * .12; if (chute) { gy = Math.max(Math.abs(roul) > .35 ? .2 : .88, gy - G * .6 * chute * chute); gx += Math.sign(dx) * Math.min(.35, chute * .8); }
@@ -112,7 +120,7 @@ class Scene3D {
     }
     if (joie) for (let i = 0; i < 2; i++) { const c = C[3 + i], m = doux((apres - .2) / 1.3), x = mix(sx + (i ? 5 : -5), sx + (i ? 1.1 : -1.1), m), z = mix(sz - 5, sz - .9, m); if (!P.seance) { pasc(c, x, z, Math.atan2(sx - x, sz - z)); if (m > .6) c.bras.forEach((q, j) => q.e.rotation.set(-1.5, 0, (j ? 1 : -1) * .5)); } }
     // Filet
-    const g = this.filet.geometry.attributes.position, fond = -1.55 + F.y * .28, i0 = P.but ? t - P.T1 - fond / ((F.z - P.z) / P.vol) : -1, fx = borne(F.x, -3.4, 3.4); if (i0 > 0 || this.gonfle) { const a = i0 > 0 ? .62 * Math.exp(-2.1 * i0) * Math.cos(Math.max(0, i0 - .1) * 7) * Math.min(1, i0 * 12) : 0, R = this.repos, B = g.array; for (let i = 0; i < R.length; i += 3) { const d2 = ((R[i] - fx) ** 2 + (R[i + 1] - F.y) ** 2) / 1.5, w = R[i + 2] < -.3 && Math.abs(R[i]) < POTEAU - .01 && R[i + 1] > .05 ? Math.exp(-d2) * a : 0; B[i + 2] = R[i + 2] - w; B[i + 1] = R[i + 1] + w * .15; } g.needsUpdate = true; this.gonfle = i0 > 0; }
+    const fond = -1.55 + F.y * .28; this.pousser(P.but ? t - P.T1 - fond / ((F.z - P.z) / P.vol) : -1, borne(F.x, -3.4, 3.4), F.y);
     // Public
     this.stade.bouger(t, joie, apres); this.tache.position.set(b.x, .016, b.z); this.tache.material.opacity = borne(1 - b.y / 3, 0, 1); this.tache.visible = b.y < 3;
     // Caméra : derrière le tireur, elle suit le ballon. Après un but, elle vient sur la joie du buteur.
@@ -120,16 +128,51 @@ class Scene3D {
     let cx = mix(P.x + ux * rec + lat.x * l0 * 1.5, F.x * .45 + ux * 3, av), cz = mix(P.z + uz * rec + lat.z * l0 * 1.5, pres, av), cy = mix(cf ? 2.7 : 2.2, 1.75, av) + (cf ? Math.sin(av * Math.PI) * 1.5 : 0), vx = mix(P.x * .4, F.x * .42, av), vy = mix(cf ? .55 : .7, 1.15, av), vz = 0, fo = mix(cf ? 38 : 42, 44, av);
     if (apres > 0) cz -= Math.min(1.2, apres * .8);
     const gros = P.but ? apres > .95 : apres > .95; this.gros = gros && !P.seance; if (this.gros) { const q = apres - .95; cx = sx + cot * 2.4 - cot * q * .3; cz = sz + (P.but ? 4.4 - q * .4 : -3.4 + q * .25); if (!P.but) cx = sx + cot * (.7 + q * .2); cy = P.but ? 1.25 : 1.6; vx = sx - cot * .4 * +P.but; vy = P.but ? 1.35 : 1.45; vz = sz; fo = 40; }
-    cam.position.set(cx, cy, cz); cam.fov = fo; cam.updateProjectionMatrix(); cam.lookAt(vx, vy, vz); for (const c of C) if (c !== S && Math.hypot(c.tout.position.x - cx, c.tout.position.z - cz) < 1.7) c.tout.visible = false; const lx = this.gros ? sx : P.x * .5, lz = this.gros ? sz : P.z * .5; this.lampe.position.set(lx - 14, 26, lz + (this.gros && !P.but ? -18 : 16)); this.lampe.target.position.set(lx, 0, lz); { const e = Math.atan2(cx - lx, cz - lz) + 2.6; this.contre.position.set(lx + Math.sin(e) * 20, 13, lz + Math.cos(e) * 20); this.contre.target.position.set(lx, 1, lz); }
+    cam.position.set(cx, cy, cz); cam.fov = fo; cam.updateProjectionMatrix(); cam.lookAt(vx, vy, vz); for (const c of C) if (c !== S && Math.hypot(c.tout.position.x - cx, c.tout.position.z - cz) < 1.7) c.tout.visible = false; const lx = this.gros ? sx : P.x * .5, lz = this.gros ? sz : P.z * .5; this.eclairer(lx, lz, cx, cz, this.gros && !P.but ? -18 : 16);
   }
   taille(w, h) { const d = Math.min([2, 1, .6][this.leger], racine.devicePixelRatio || 1); if (this.w === w && this.h === h && this.dp === d) return; this.w = w; this.h = h; this.dp = d; this.r.setPixelRatio(d); this.r.setSize(w, h, false); this.cam.aspect = w / h; }
+  mesurer(w, h) {
+    const n = performance.now(), d = n - this.avant; if (this.avant && d < 2000 && ++this.vues > 4) { this.lent = (this.lent || 16) * .9 + Math.min(d, 200) * .1; if (this.lent > [45, 60, 170][this.leger]) { if (this.leger === 2) { this.pret = false; this.rate = true; this.toile.hidden = true; return false; } this.leger++; this.lent = 30; this.vues = 0; this.r.shadowMap.autoUpdate = false; this.lampe.castShadow = false; for (const m of this.stade.foule) m.count = m.count >> 1; this.taille(w, h); } } this.avant = n; return true;
+  }
+  /* Les plus beaux buts. R décrit l'action : R.A les joueurs, R.ballon(t), R.camera(t, l, h), repère x, distance au but, hauteur. */
+  rejouer(R, t) {
+    const c = this.toile, w = c.clientWidth, h = c.clientHeight; if (!this.pret) return false; if (!w || !h) return true; const C = this.corps, T = this.T;
+    if (this.film !== R) {
+      this.film = R; this.plan = null; this.gonfle = true; this.vues = 0; for (const q of C) { q.tout.visible = false; q.dernier = null; } this.vestiaire.trier(); const porte = (q, [a, b], n, nom) => this.vestiaire.habiller(q, { haut: a, bas: b, chaussettes: a, bord: b }, n, nom); let na = 0, nd = 0; const NA = [8, 11, 7, 6, 3, 2], ND = [4, 5, 3, 2, 6, 8, 14, 15]; let i = 2;
+      for (const a of R.A) { if (a === R.buteur) porte(a.corps = C[0], R.t.a, R.num ?? 9, R.nom); else if (a.eq === 'g') this.vestiaire.habiller(a.corps = C[1], { haut: R.t.g[0], bas: R.t.g[1], chaussettes: R.t.g[0], bord: R.t.g[1], gants: '#eef2f6' }, 1); else { a.corps = C[i++]; if (a.corps) porte(a.corps, R.t[a.eq], a.eq === 'a' ? NA[na++ % 6] === R.num ? 10 : NA[(na - 1) % 6] : ND[nd++ % 8]); } } this.stade.couleurs(R.t.a, R.t.d, suite);
+      if (!this.rond) { this.rond = new T.Mesh(new T.RingGeometry(.52, .6, 48), new T.MeshBasicMaterial({ color: '#ffd60a', transparent: true, opacity: .8 })); this.rond.rotation.x = -Math.PI / 2; this.s.add(this.rond); }
+    }
+    this.taille(w, h); if (!this.mesurer(w, h)) return false; const [bx, bz, by] = R.ballon(t), apres = t - R.entree, geste = R.but.geste; this.balle.position.set(bx, by, bz); this.balle.rotation.set(-t * 9, t * 2, 0);
+    for (const a of R.A) {
+      const q = a.corps; if (!q) continue; const [x, z, v] = R.place(a, t), [x2, z2] = R.place(a, t + .12), marche = Math.hypot(x2 - x, z2 - z) > .12, b = R.sauter(a, t), an = R.pivoter(a, t), but = a === R.buteur, vise = Math.atan2(bx - x, bz - z), f = t - R.tir;
+      if (a.eq === 'g') {
+        this.tenir(q, x, Math.max(.4, z), 0, { v: an ? 0 : .16 + Math.min(.6, v * .1), ph: t * 9, penche: an ? 0 : .28 }); const m = borne(Math.abs(an) / 1.1, 0, 1), k = Math.max(m, borne(b * 1.6, 0, 1)); q.axe.rotation.z = an; q.axe.position.y = mix(.9, .3, m * +(apres > -.05) * doux((apres + .05) * 3)) + b * .8; q.bras.forEach((u, i) => { u.e.rotation.set(mix(-.75, 0, k), 0, (i ? 1 : -1) * mix(.55, 2.93, k)); u.co.rotation.set(mix(-.7, -.05, k), 0, 0); }); if (m) q.jambes.forEach((u, i) => { u.e.rotation.set(i ? -.6 * m : -.1, 0, (i ? 1 : -1) * .16); u.ge.rotation.set(i ? .9 * m : .12, 0, 0); }); continue;
+      }
+      let ry = marche ? Math.atan2(x2 - x, z2 - z) : vise; const d = q.dernier; if (d && d.t <= t && d.ry !== undefined) { let e = ry - d.ry; e = Math.atan2(Math.sin(e), Math.cos(e)); ry = d.ry + e * borne((t - d.t) * 9, 0, 1); } if (but && Math.abs(f) < .3 && geste !== 'talon') ry = geste === 'retourne' ? 0 : Math.PI + Math.atan2(R.fin[0] - x, z) * -1;
+      this.courir(q, t, x, z, ry, { saut: b }); q.dernier.ry = ry;
+      if (but) {
+        if (geste === 'retourne' && f > -.4 && f < .6) { const m = f < .04 ? doux((f + .4) / .42) : 1 - doux((f - .12) / .48); q.axe.rotation.x = -1.75 * m; q.axe.position.y = .93 + b * .55 - .25 * m * +(f > .15); q.jambes[1].e.rotation.x = mix(-.3, -1.7, doux((f + .16) / .18)) * m; q.jambes[1].ge.rotation.x = .1; q.jambes[0].e.rotation.x = mix(-1.5, .1, doux((f + .2) / .2)) * m; q.jambes[0].ge.rotation.x = .9 * m; q.bras.forEach((u, i) => { u.e.rotation.set(.5 * m, 0, (i ? 1 : -1) * 1.25 * m); u.co.rotation.set(-.3, 0, 0); }); }
+        else if (geste === 'tete' && f > -.35) { const m = f < 0 ? doux((f + .35) / .33) : 1 - doux((f - .75) / .8); q.axe.rotation.x = 1.3 * m; q.axe.position.y = Math.max(mix(.93, .3, m * doux(f * 3)), .93 * (1 - m) + b * 1.1 + .35 * m); q.tete.rotation.x = -.9 * m; q.jambes.forEach((u, i) => { u.e.rotation.x = mix(u.e.rotation.x, .25 + i * .2, m); u.ge.rotation.x = mix(u.ge.rotation.x, .5, m); }); q.bras.forEach((u, i) => { u.e.rotation.set(-.7 * m, 0, (i ? 1 : -1) * mix(.2, 1.1, m)); u.co.rotation.set(-.6, 0, 0); }); }
+        else if (geste === 'talon' && Math.abs(f) < .35) { const m = Math.sin(borne((f + .3) / .6, 0, 1) * Math.PI); q.jambes[1].e.rotation.x = .9 * m; q.jambes[1].ge.rotation.x = 1.2 * m; q.axe.rotation.x = .25 * m; }
+        else { this.frapper(q, f); if (geste === 'volee' && Math.abs(f) < .4) { q.axe.rotation.z = -.55 * doux(1 - Math.abs(f) / .4); q.jambes[1].e.rotation.z = .9 * doux(1 - Math.abs(f) / .3); } }
+        if (apres > .15 && geste !== 'tete') this.brasLeves(q, doux((apres - .15) / .3));
+      } else if (an) { const m = Math.min(1, Math.abs(an) / 1.15); q.axe.rotation.x = -1.15 * m; q.axe.position.y = mix(.93, .24, m); q.jambes[0].e.rotation.x = -.45 * m; q.jambes[0].ge.rotation.x = .1; q.jambes[1].e.rotation.x = -.1; q.jambes[1].ge.rotation.x = 1.1 * m; } // tacle glissé
+      else if (a.bond) q.bras.forEach((u, j) => { u.e.rotation.set(-.35, 0, (j ? -1 : 1) * .22); u.co.rotation.set(-.35, 0, 0); }); // le mur
+      if (a.eq === 'a' && !but && apres > .3) this.brasLeves(q, doux((apres - .3) / .3));
+    }
+    const S = C[0].tout.position; this.rond.visible = t < R.tir + .1; this.rond.position.set(S.x, .02, S.z); this.pousser(apres, borne(R.fin[0], -3.4, 3.4), R.fin[2]); this.stade.bouger(t, apres > 0, apres); this.tache.position.set(bx, .016, bz); this.tache.material.opacity = borne(1 - by / 3, 0, 1); this.tache.visible = by < 3;
+    const [P, Q, f] = R.camera(t, w, h, true), cam = this.cam; cam.position.set(P[0], P[2], P[1]); cam.fov = Math.atan(h / 2 / f) * 360 / Math.PI; cam.updateProjectionMatrix(); cam.lookAt(Q[0], Q[2], Q[1]); for (const q of C) if (q !== C[0] && Math.hypot(q.tout.position.x - P[0], q.tout.position.z - P[1]) < 1.7) q.tout.visible = false; this.eclairer(mix(Q[0], S.x, .5), mix(Q[1], S.z, .5), P[0], P[1]);
+    this.r.render(this.s, cam); return true;
+  }
+  // Rend la scène au match.
+  rendre() { this.film = null; this.plan = null; this.emprunt = false; this.avant = 0; this.w = 0; if (this.rond) this.rond.visible = false; this.toile.hidden = true; this.toile.remove(); for (const q of this.corps || []) { q.tout.visible = false; q.dernier = null; } }
   // Appelée à chaque image du match. P : plan en cours ou rien.
   montrer(P, t, equipes) {
     if (this.emprunt) return true; // la salle d'interview se sert de l'image
     const c = this.toile; if (!P || !this.pret) { if (!c.hidden) c.hidden = true; if (!P) this.plan = null; this.avant = 0; return false; }
     if (c.hidden) c.hidden = false; const w = c.clientWidth, h = c.clientHeight; if (!w || !h) return true; if (this.plan !== P) { this.regler(P, equipes()); this.vues = 0; } this.taille(w, h);
     // Appareil lent, par étapes : sans ombres, puis image moins fine et public clairsemé, puis retour à la vue du dessus. Les premières images d'une action ne comptent pas.
-    const n = performance.now(), d = n - this.avant; if (this.avant && d < 2000 && ++this.vues > 4) { this.lent = (this.lent || 16) * .9 + Math.min(d, 200) * .1; if (this.lent > [45, 60, 170][this.leger]) { if (this.leger === 2) { this.pret = false; this.rate = true; c.hidden = true; return false; } this.leger++; this.lent = 30; this.vues = 0; this.r.shadowMap.autoUpdate = false; this.lampe.castShadow = false; for (const m of this.stade.foule) m.count = m.count >> 1; this.taille(w, h); } } this.avant = n;
+    if (!this.mesurer(w, h)) return false;
     this.pose(t); this.r.render(this.s, this.cam); return true;
   }
 }
