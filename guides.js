@@ -19,7 +19,7 @@ const GUIDES = {
     ['.cotedroit', 'Les rôles', 'Donne un rôle à chaque joueur, en cherchant « lui convient ». Choisis aussi ton capitaine et ton tireur de penaltys.', '[data-tac=roles]'],
   ]],
   marche: ['Acheter un joueur', [
-    ['.chiffres', 'Regarde ton budget', 'Tu ne peux acheter que si le marché est ouvert, en été et en janvier. Le budget paie le transfert, et il faut aussi de la place pour le salaire.'],
+    ['.chiffres', 'Regarde ton budget', 'Tu ne peux acheter que si le marché est ouvert, en été et en janvier. Le budget paie le transfert. Le salaire n’a pas de limite, mais il sort de la caisse du club.'],
     ['.filtres', 'Dis ce que tu cherches', 'Choisis un poste, un prix maximum, un âge ou un niveau. Une case vide ne filtre rien.'],
     ['[data-monbudget]', 'Le plus rapide', 'Ce bouton garde seulement les joueurs que tu peux payer. À côté, tu trouves les jeunes à fort potentiel.'],
     ['.page table .joueur|table .joueur', 'Ouvre un joueur', 'Touche son nom pour voir sa fiche. Tu pourras alors faire une offre à son club, l’emprunter ou envoyer un recruteur.'],
@@ -110,7 +110,7 @@ const GUIDES = {
   ]],
   finances: ['Les finances', [
     ['.bandeau-f|.volet', 'La santé du club', 'Cette ligne te dit si tout va bien. Dans le rouge trop longtemps, la direction se fâche.'],
-    ['[data-budgets]', 'Transferts ou salaires', 'Ici, tu peux déplacer de l’argent entre le budget des transferts et celui des salaires.'],
+    ['[data-budgets]', 'Plus de budget', 'Une fois par saison, tu peux demander à la direction plus d’argent pour les transferts.'],
     ['[data-volet="fin:revenus"]', 'Gagner plus', 'Choisis ton partenaire et le prix des places. Trop cher, le stade se vide.'],
   ]],
   maillots: ['Maillots et sponsors', [

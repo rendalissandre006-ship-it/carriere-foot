@@ -54,7 +54,7 @@ let lib = null; const fichier = (nom, la) => new Promise((ok, non) => { if (raci
 const charger = () => lib ||= Promise.all([fichier('trois.js?v=0b37a596', 'Trois'), fichier('corps3d.js?v=853aa03a', 'Corps3D'), fichier('stade3d.js?v=4e7265c7', 'Stade3D')]);
 
 class Scene3D {
-  constructor() { this.pret = false; this.plan = null; this.toile = document.createElement('canvas'); this.toile.id = 'trois'; this.toile.hidden = true; this.toile.setAttribute('role', 'img'); this.toile.setAttribute('aria-label', 'Action du match en 3D'); }
+  constructor() { this.pret = false; this.plan = null; this.leger = this.vues = 0; this.toile = document.createElement('canvas'); this.toile.id = 'trois'; this.toile.hidden = true; this.toile.setAttribute('role', 'img'); this.toile.setAttribute('aria-label', 'Action du match en 3D'); }
   async preparer() {
     if (this.pret || this.rate) return this.pret; try { if (!this.r && !document.createElement('canvas').getContext('webgl2')) throw this.rate = new Error('webgl'); await charger(); if (!this.r) this.batir(racine.Trois); this.pret = true; } catch (e) { this.rate ||= !!racine.Trois; this.pret = false; } return this.pret;
   }
@@ -122,14 +122,14 @@ class Scene3D {
     const gros = P.but ? apres > .95 : apres > .95; this.gros = gros && !P.seance; if (this.gros) { const q = apres - .95; cx = sx + cot * 2.4 - cot * q * .3; cz = sz + (P.but ? 4.4 - q * .4 : -3.4 + q * .25); if (!P.but) cx = sx + cot * (.7 + q * .2); cy = P.but ? 1.25 : 1.6; vx = sx - cot * .4 * +P.but; vy = P.but ? 1.35 : 1.45; vz = sz; fo = 40; }
     cam.position.set(cx, cy, cz); cam.fov = fo; cam.updateProjectionMatrix(); cam.lookAt(vx, vy, vz); for (const c of C) if (c !== S && Math.hypot(c.tout.position.x - cx, c.tout.position.z - cz) < 1.7) c.tout.visible = false; const lx = this.gros ? sx : P.x * .5, lz = this.gros ? sz : P.z * .5; this.lampe.position.set(lx - 14, 26, lz + (this.gros && !P.but ? -18 : 16)); this.lampe.target.position.set(lx, 0, lz); { const e = Math.atan2(cx - lx, cz - lz) + 2.6; this.contre.position.set(lx + Math.sin(e) * 20, 13, lz + Math.cos(e) * 20); this.contre.target.position.set(lx, 1, lz); }
   }
-  taille(w, h) { const d = Math.min(this.leger ? 1 : 2, racine.devicePixelRatio || 1); if (this.w === w && this.h === h && this.dp === d) return; this.w = w; this.h = h; this.dp = d; this.r.setPixelRatio(d); this.r.setSize(w, h, false); this.cam.aspect = w / h; }
+  taille(w, h) { const d = Math.min([2, 1, .6][this.leger], racine.devicePixelRatio || 1); if (this.w === w && this.h === h && this.dp === d) return; this.w = w; this.h = h; this.dp = d; this.r.setPixelRatio(d); this.r.setSize(w, h, false); this.cam.aspect = w / h; }
   // Appelée à chaque image du match. P : plan en cours ou rien.
   montrer(P, t, equipes) {
     if (this.emprunt) return true; // la salle d'interview se sert de l'image
     const c = this.toile; if (!P || !this.pret) { if (!c.hidden) c.hidden = true; if (!P) this.plan = null; this.avant = 0; return false; }
-    if (c.hidden) c.hidden = false; const w = c.clientWidth, h = c.clientHeight; if (!w || !h) return true; if (this.plan !== P) this.regler(P, equipes()); this.taille(w, h);
-    // Appareil lent : ombres et finesse en moins.
-    const n = performance.now(), d = n - this.avant; if (this.avant && d < 500) { this.lent = (this.lent || 16) * .92 + d * .08; if (this.lent > 45 && !this.leger) { this.leger = true; this.r.shadowMap.autoUpdate = false; this.lampe.castShadow = false; for (const m of this.stade.foule) m.count = m.count >> 1; } } this.avant = n;
+    if (c.hidden) c.hidden = false; const w = c.clientWidth, h = c.clientHeight; if (!w || !h) return true; if (this.plan !== P) { this.regler(P, equipes()); this.vues = 0; } this.taille(w, h);
+    // Appareil lent, par étapes : sans ombres, puis image moins fine et public clairsemé, puis retour à la vue du dessus. Les premières images d'une action ne comptent pas.
+    const n = performance.now(), d = n - this.avant; if (this.avant && d < 2000 && ++this.vues > 4) { this.lent = (this.lent || 16) * .9 + Math.min(d, 200) * .1; if (this.lent > [45, 60, 170][this.leger]) { if (this.leger === 2) { this.pret = false; this.rate = true; c.hidden = true; return false; } this.leger++; this.lent = 30; this.vues = 0; this.r.shadowMap.autoUpdate = false; this.lampe.castShadow = false; for (const m of this.stade.foule) m.count = m.count >> 1; this.taille(w, h); } } this.avant = n;
     this.pose(t); this.r.render(this.s, this.cam); return true;
   }
 }

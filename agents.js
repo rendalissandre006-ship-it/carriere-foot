@@ -109,9 +109,9 @@ racine.Agents = function (c, o) {
   function propre(n, x) { const e = v => Math.max(0, Math.round(+v || 0)); return { sal: Math.max(12, e(x.sal)), dur: borne(e(x.dur), n.a, n.b), sig: e(x.sig), per: e(x.per), cla: e(x.cla), tps: x.tps && n.u ? 1 : 0 }; }
   // Ce que ça coûte tout de suite et par an, et si le club peut payer.
   function cout(etat, cid, id, x) {
-    const g = G(etat, cid), n = table(etat, cid, id), j = joueur(etat, id), com = joli(x.sal * STYLES[agentDe(j).style].com), libre = g.masseMax - masse(etat, cid) + (n.k === 'achat' ? 0 : contrat(etat, j).salaire), prix = n.prix || 0, tout = x.sig + com;
-    const erreur = x.sal > libre ? libre > 12 ? `Ton budget laisse ${montant(libre / 12)} par mois au plus.` : 'Ta masse salariale est déjà pleine.' : prix > g.transferts ? `Il te reste ${montant(g.transferts)} pour les transferts.` : prix + tout > g.solde ? `La caisse du club ne peut pas payer ${montant(prix + tout)} maintenant.` : '';
-    return { com, tout, prix, libre, erreur, fin: etat.saison + x.dur - (n.k === 'achat' ? 1 : 0) };
+    const g = G(etat, cid), n = table(etat, cid, id), j = joueur(etat, id), com = joli(x.sal * STYLES[agentDe(j).style].com), apres = masse(etat, cid) + x.sal - (n.k === 'achat' ? 0 : contrat(etat, j).salaire), prix = n.prix || 0, tout = x.sig + com;
+    const erreur = prix > g.transferts ? `Il te reste ${montant(g.transferts)} pour les transferts.` : prix + tout > g.solde ? `La caisse du club ne peut pas payer ${montant(prix + tout)} maintenant.` : '';
+    return { com, tout, prix, apres, erreur, fin: etat.saison + x.dur - (n.k === 'achat' ? 1 : 0) };
   }
   // L'avis de l'adjoint, de 0 à 4. Plus son niveau est haut, moins il se trompe.
   function avis(etat, cid, id, x) {
@@ -171,13 +171,12 @@ racine.Agents = function (c, o) {
   function laisser(etat, cid) { const g = G(etat, cid), p = g.paye; if (!p) return ''; delete g.paye; if (g.nego) delete g.nego[p.id]; o.vendre(etat, cid, joueur(etat, p.id), p.club, p.prix, true); return ''; }
 
   /* ----- Messages des agents : un joueur à vendre moins cher, ou un salaire à revoir ----- */
-  const libreDe = (etat, cid) => G(etat, cid).masseMax - masse(etat, cid);
   const faible = (etat, cid) => { const L = effectif(etat, cid), f = force(etat, cid); return Object.keys(TITULAIRES).map(p => { const l = L.filter(j => j.poste === p).map(j => j.note).sort((a, b) => b - a).slice(0, TITULAIRES[p]); return { p, m: l.reduce((a, b) => a + b, 0) / (l.length || 1), f }; }).sort((a, b) => a.m - b.m)[0]; };
   const REMISE = .88, prixAmi = (etat, cid, j) => Math.round(prixDemande(etat, j, cid) * REMISE / 50) * 50;
   function trouvaille(etat, cid) {
     const g = G(etat, cid), F = faible(etat, cid), L = []; for (const k in clubs) if (k !== cid && !estHumain(etat, k)) for (const j of effectif(etat, k)) if (j.poste === F.p && j.note >= F.m + 1 && j.note <= F.f + 5 && j.age <= 30 && !etat.prets[j.id] && rangInterne(etat, j) >= 4) L.push(j);
     L.sort((a, b) => fixe('offre' + a.id + maintenant(etat)) - fixe('offre' + b.id + maintenant(etat)));
-    for (const j of L.slice(0, 40)) { const p = prixAmi(etat, cid, j); if (p <= Math.min(g.transferts, g.solde) * .9 && salaireDemande(etat, cid, j) * 1.1 <= libreDe(etat, cid) && !o.empecheAchat(etat, cid, j)) return { j, p }; } return null;
+    for (const j of L.slice(0, 40)) { const p = prixAmi(etat, cid, j); if (p <= Math.min(g.transferts, g.solde) * .9 && !o.empecheAchat(etat, cid, j)) return { j, p }; } return null;
   }
   function gourmand(etat, cid) {
     const s = G(etat, cid).agts; return effectif(etat, cid).filter(j => { const n = etat.notes[j.id], a = agentDe(j); return !etat.prets[j.id] && n?.[1] >= 6 && n[0] / n[1] >= 7.1 && rangInterne(etat, j) < 12 && (a.style === 'dur' || a.style === 'ambitieux' || relation(etat, cid, a.i) < 40) && etat.contrats[j.id]?.[2]?.d !== etat.saison && contrat(etat, j).salaire < salaireBase(j) * 1.2 && s.q?.[j.id] !== etat.saison && dureeMin(etat, j) <= dureeMax(j.age); }).sort((a, b) => etat.notes[b.id][0] / etat.notes[b.id][1] - etat.notes[a.id][0] / etat.notes[a.id][1])[0];

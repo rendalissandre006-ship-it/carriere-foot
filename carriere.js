@@ -138,7 +138,7 @@ racine.Carriere = function (M) {
   function plan(etat, cid) { const g = G.etatClub(etat, cid); if (!g.plan) remplirPlan(etat, cid, M.composition(etat, cid).formation); const ici = new Set(M.effectif(etat, cid).map(j => j.id)); for (const c of g.plan.p) c.forEach((id, i) => { if (id && !ici.has(id)) c[i] = null; }); return g.plan; }
   function pistes(etat, cid, poste, mini) {
     const g = G.etatClub(etat, cid), f = M.force(etat, cid), l = [];
-    for (const k in M.clubs) if (k !== cid && !M.estHumain(etat, k)) for (const j of M.effectif(etat, k)) if (j.poste === poste && !etat.prets[j.id] && j.note >= mini - 1 && j.note <= f + 5 && j.age <= 30) { const prix = G.prixDemande(etat, j, cid); if (prix <= Math.min(g.transferts, g.solde) && G.masse(etat, cid) + G.salaireDemande(etat, cid, j) <= g.masseMax) l.push({ j, prix, v: j.note + Math.min(6, j.pot - j.note) * .35 - j.age * .08 }); }
+    for (const k in M.clubs) if (k !== cid && !M.estHumain(etat, k)) for (const j of M.effectif(etat, k)) if (j.poste === poste && !etat.prets[j.id] && j.note >= mini - 1 && j.note <= f + 5 && j.age <= 30) { const prix = G.prixDemande(etat, j, cid); if (prix <= Math.min(g.transferts, g.solde)) l.push({ j, prix, v: j.note + Math.min(6, j.pot - j.note) * .35 - j.age * .08 }); }
     return l.sort((a, b) => b.v - a.v).slice(0, 5);
   }
 
