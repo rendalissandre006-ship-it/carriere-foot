@@ -3,7 +3,7 @@
    - Chacun modifie sa copie ; envoyer() la dépose. Si quelqu'un a écrit entre-temps, fusion() réunit les deux.
    - Le calendrier n'avance que quand tous les joueurs sont prêts : le serveur le vérifie. L'appareil du dernier prêt calcule la suite (avancer).
    - Les jours de match, les matchs de tous les joueurs commencent ensemble, quand chacun l'a demandé (e.duels['coup:jour']).
-   - Deux joueurs l'un contre l'autre : le match part quand les deux l'ont demandé, et dure cinq minutes et se déroule à l'identique sur les deux appareils :
+   - Deux joueurs l'un contre l'autre : le match part quand les deux l'ont demandé, et dure deux minutes trente et se déroule à l'identique sur les deux appareils :
      même hasard, même horloge (celle du serveur), et chaque changement est daté par le serveur puis rejoué des deux côtés (table).
    Adresse du serveur : donnees/en-ligne.js. Sans ce fichier, rien ne change dans le jeu. */
 (function (racine) {
@@ -84,8 +84,8 @@ function client({ url, cle }) {
 }
 
 /* ---------- Match entre deux joueurs, en direct ---------- */
-// Cinq minutes en tout : deux mi-temps de 2 min 10 et une pause de 40 s. Une prolongation s'ajoute au même rythme.
-const MI = 130000, PAUSE = 40000, quand = k => k * MI / 45 + (k > 45 ? PAUSE : 0);
+// Deux minutes trente en tout : deux mi-temps de 1 min 05 et une pause de 20 s. Une prolongation s'ajoute au même rythme.
+const MI = 65000, PAUSE = 20000, quand = k => k * MI / 45 + (k > 45 ? PAUSE : 0);
 /* Les deux appareils font avancer la même table. log : actions datées par le serveur, dans l'ordre ; t : heure du match jusqu'où log est complet.
    La minute k se joue à quand(k), après toutes les actions datées avant elle. Rien d'autre ne doit toucher au match.
    voir(quoi, cote, detail) prévient l'écran. */
@@ -362,7 +362,7 @@ function brancher(E) {
   // L'aide pas à pas (guides.js) parle de « Continuer » ; en ligne, ce bouton s'appelle « Je suis prêt ».
   const pas = racine.Guides?.GUIDES.accueil?.[1], seul = pas?.[0];
   function aider(v) { if (seul) pas[0] = v ? [seul[0], 'Dis que tu es prêt', 'Règle ton équipe, puis touche ce bouton. Les jours passent jusqu’au prochain match quand vous êtes tous prêts.'] : seul; }
-  const AIDE = '<h3>Jouer en ligne</h3><ol class="etapes"><li><b>Appuie sur Je suis prêt.</b> Le temps avance seulement quand vous êtes tous prêts.</li><li><b>Les jours de match,</b> touche Prêt pour le coup d’envoi. Vos matchs commencent ensemble quand tout le monde l’a fait.</li><li><b>Contre un ami,</b> le match dure cinq minutes, en direct pour vous deux.</li><li><b>Le bouton des joueurs,</b> en haut, montre qui est prêt et qui on attend.</li></ol>';
+  const AIDE = '<h3>Jouer en ligne</h3><ol class="etapes"><li><b>Appuie sur Je suis prêt.</b> Le temps avance seulement quand vous êtes tous prêts.</li><li><b>Les jours de match,</b> touche Prêt pour le coup d’envoi. Vos matchs commencent ensemble quand tout le monde l’a fait.</li><li><b>Contre un ami,</b> le match dure deux minutes trente, en direct pour vous deux.</li><li><b>Le bouton des joueurs,</b> en haut, montre qui est prêt et qui on attend.</li></ol>';
   /* ----- Ne pas perdre la partie : au départ du jeu et dans une carrière solo, on la rappelle ----- */
   const autres = l => l.filter(j => j.n !== S.n).map(j => j.nom), ensemble = l => l.length < 2 ? l[0] || '' : l.slice(0, -1).join(', ') + ' et ' + l[l.length - 1];
   let veille = 0, nouvelle = null; // nouvelle : { code, joueurs, lance }, ce que le serveur dit de ma dernière partie quand je n'y suis pas
@@ -454,7 +454,7 @@ function brancher(E) {
   function montrerEtat() { if (!actif()) return; const e = document.querySelector('#el-etat'), et = e && etatJoueurs(); if (e && e.outerHTML !== et && !e.contains(document.activeElement)) e.outerHTML = et; const b = document.querySelector('button.continuer[data-el="pret"]'); if (b) { const [x, y] = texteBouton(); b.children[0].textContent = x; b.children[1].textContent = y; b.setAttribute('aria-pressed', !!moiJ()?.pret); b.classList.toggle('el-pret', !!moiJ()?.pret); } const l = document.querySelector('#el-lignes'); if (l && !l.contains(document.activeElement)) l.innerHTML = lignes(); const d = document.querySelector('#el-duel'); if (d) d.outerHTML = blocDuel(); }
   function blocDuel() {
     const D = monCoup(); if (!D || !D.avec.length) return ''; const pret = D.d[D.moi], n = noms(D.manque), la = D.avec.filter(j => D.d[j.club] === sceau);
-    return `<div id="el-duel" class="el-duel"><p>${D.autre ? `Tu joues contre <b>${h(D.autre.nom)}</b>.` : `<b>${h(ensemble(D.avec.map(j => j.nom)))}</b> ${D.avec.length > 1 ? 'jouent' : 'joue'} aussi aujourd’hui.`} ${D.manque.length ? pret ? `On attend <b>${h(n)}</b>. ${D.autre ? 'Le match partira' : 'Vos matchs partiront'} tout seul${D.autre ? '' : 's'}.` : la.length ? `${h(ensemble(la.map(j => j.nom)))} ${la.length > 1 ? 'sont prêts' : 'est prêt'}.` : '' : pret ? 'C’est parti.' : 'Il ne manque que toi.'}</p>${pret ? D.manque.length || D.autre ? '' : '<button class="fort" data-jouer>Reprendre le match</button>' : `<button class="fort" data-el="${D.autre ? 'duel' : 'coup'}">Prêt pour le coup d’envoi</button>`}<p class="petit doux">${D.autre ? 'Le match dure cinq minutes, en direct pour vous deux. Pendant le jeu, tu fais tes changements et ta tactique, et tu parles à tes joueurs.' : 'Vos matchs commencent en même temps. La journée se termine quand tout le monde a fini.'}</p></div>`;
+    return `<div id="el-duel" class="el-duel"><p>${D.autre ? `Tu joues contre <b>${h(D.autre.nom)}</b>.` : `<b>${h(ensemble(D.avec.map(j => j.nom)))}</b> ${D.avec.length > 1 ? 'jouent' : 'joue'} aussi aujourd’hui.`} ${D.manque.length ? pret ? `On attend <b>${h(n)}</b>. ${D.autre ? 'Le match partira' : 'Vos matchs partiront'} tout seul${D.autre ? '' : 's'}.` : la.length ? `${h(ensemble(la.map(j => j.nom)))} ${la.length > 1 ? 'sont prêts' : 'est prêt'}.` : '' : pret ? 'C’est parti.' : 'Il ne manque que toi.'}</p>${pret ? D.manque.length || D.autre ? '' : '<button class="fort" data-jouer>Reprendre le match</button>' : `<button class="fort" data-el="${D.autre ? 'duel' : 'coup'}">Prêt pour le coup d’envoi</button>`}<p class="petit doux">${D.autre ? 'Le match dure deux minutes trente, en direct pour vous deux. Pendant le jeu, tu fais tes changements et ta tactique, et tu parles à tes joueurs.' : 'Vos matchs commencent en même temps. La journée se termine quand tout le monde a fini.'}</p></div>`;
   }
   const pageLigne = () => `<h2>Partie en ligne</h2><p>Enregistrée sur le serveur, code ${h(S.code)}. Tu peux fermer la page et revenir quand tu veux.</p><div class="rang"><button class="fort" data-el="joueurs">Voir les joueurs</button><button data-exporter>Exporter une copie</button><button data-accueil>Quitter vers l’accueil</button></div>`;
 
