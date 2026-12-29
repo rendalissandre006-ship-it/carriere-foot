@@ -112,6 +112,7 @@ function accueil(ou = 'titre') {
 function ecranTitre(parties) {
   const prises = parties.filter(p => p.t), d = prises.find(p => p.n === +(lire('active') || lire('derniere')) && !p.casse);
   return `<main class="ecran-t titre"><div class="t-gauche"><h1>Carrière<br>d'entraîneur</h1><p class="t-sous">Prends un club, compose ton équipe et gagne des titres.</p>
+    ${EL ? EL.compte() : ''}
     ${d ? `<button class="t-reprendre" data-ouvrir="${d.n}">${maillot(d.clubs[0], 40)}<span><b>Reprendre</b><small>${h(d.clubs.map(c => c.nom).join(', '))}${d.date ? ', ' + h(d.date) : ''}</small></span></button>` : ''}
     </div><div class="t-choix">
     <button class="t-carte" data-solo>${DESSIN_SOLO}<span><b>Jeu solo</b><small>${prises.length ? `${prises.length} partie${prises.length > 1 ? 's' : ''} sur ${EMPLACEMENTS.length}` : 'Ta carrière, à ton rythme'}</small></span></button>
@@ -1916,6 +1917,7 @@ fond();
 EL = globalThis.EnLigne?.brancher({ M, K, h, app, fen, LIGUES, lire, poser, dire, icone, maillot, montrer, dessiner, caleFond, monClub, Ves, duelEnCours: () => direct?.duel, direct: () => direct, etat: () => etat, futur: () => futurDe(moi),
   occupe: () => !!(direct || gala || parole || conf || course || fen.open && !$('.el-f', fen)), enMatch: () => !!(direct || parole || conf), duel: (x, canal) => { Gui.fermer(); if (fen.open) fen.close(); lancerDirect(canal); },
   aller: p => { aller(p); dessiner(); }, accueil: () => { poser('active', null); accueil(); }, fermer: () => { if (fen.open) fen.close(); if (direct) cancelAnimationFrame(direct.image); direct = null; etat = null; emplacement = null; },
+  emplacement: () => etat ? emplacement : null, rouvrir: n => { const p = page; ouvrir(n, lire('partie-' + n), true); if (etat) { page = p === 'match' ? 'accueil' : p; dessiner(); dire('Partie remise à jour depuis ton autre appareil.'); } }, depart: () => { if (!etat && !fen.open && $('.ecran-t.titre,.ecran-t [data-nouvelle],.ecran-t [data-effacer]')) accueil(depart); },
   jouer: () => { Gui.fermer(); if (fen.open) fen.close(); lancerDirect(); }, infosMatch, media: (cid, t, R) => Med.interview?.(etat, cid, t, R), rafraichir: () => { $('#commandes').dataset.e = ''; majDirect(); },
   quitterMatch: () => { if ($('#interview[open]')) Interview.fermer(); if (direct) cancelAnimationFrame(direct.image); direct = parole = conf = null; if (fen.open) fen.close(); },
   remplacer: (e, i, neuf) => { etat = e; emplacement = null; moi = i; if (neuf) { vue.comp = vue.club = vue.journee = vue.tour = vue.futurs = null; passe.length = 0; const r = etat.resultats; derniers = r ? { titre: 'Résultats du ' + dateLe(r.j, { day: 'numeric', month: 'long' }), blocs: r.blocs.slice().sort((a, b) => b.l.some(m => m.includes(monClub())) - a.l.some(m => m.includes(monClub()))) } : null; } else redessiner(); },

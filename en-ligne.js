@@ -153,6 +153,13 @@ function brancher(E) {
   const garder = p => ranger([{ ...lireParties().find(x => x.code === p.code), ...p }, ...lireParties().filter(x => x.code !== p.code)].slice(0, 40)), oublier = code => ranger(lireParties().filter(x => x.code !== code));
   // Cinq places en ligne. Une partie rangée garde sa clé sur l'appareil : elle n'est jamais effacée et peut revenir.
   const PLACES = 5, visibles = () => lireParties().filter(p => !p.range), rangees = () => lireParties().filter(p => p.range), complet = () => visibles().length >= PLACES, PLEIN = 'Tes 5 places en ligne sont prises. Range d’abord une partie.';
+  // Le compte (compte.js) garde les parties solo et les places en ligne sur le serveur, pour changer d'appareil.
+  const compte = ferme || !racine.Compte ? null : racine.Compte.creer({ rpc, lire: E.lire, poser: E.poser, serrer, ouvrir, lireParties, ranger, dire, solo: { ouverte: () => S ? null : E.emplacement(), occupe: () => E.occupe(), rouvrir: n => E.rouvrir(n) }, change: () => { if (S) return; if (ecran === 'accueil') accueil(); else if (!ecran) E.depart(); } });
+  const pageCompte = compte && racine.Compte.ecran(compte, { h, icone, dire, titre: () => { ecran = null; E.accueil(); }, haut: (t, r) => haut(t, r), page: html => { E.fermer(); ecran = 'compte'; E.app.innerHTML = html; scrollTo(0, 0); E.caleFond(); } });
+  if (compte) { // au départ, au retour sur la page, puis dès qu'une partie a changé
+    let vu = 0; const voir = async force => { if (document.hidden || !compte.etat().moi || E.enMatch() || !force && Date.now() - vu < 120000 && !compte.sale()) return; vu = Date.now(); await compte.synchro(); pageCompte.suivi(); };
+    setTimeout(() => voir(true), 300); setInterval(voir, 15000); document.addEventListener('visibilitychange', () => voir(true));
+  }
   const actif = () => !!S?.lance && !!E.etat(), moiJ = () => S?.joueurs.find(j => j.n === S.n), chez = id => M.club(id)?.nom || '';
   const bloquants = () => S.joueurs.filter(j => j.requis && !j.pret), noms = l => l.length < 3 ? l.map(j => j.nom).join(' et ') : `${l[0].nom} et ${l.length - 1} autres`;
   const monMatch = () => { const e = E.etat(); return e && !e.termine && M.aJouer(e).find(x => x.ligne.includes(E.monClub())); };
@@ -454,7 +461,7 @@ function brancher(E) {
   /* ----- Boutons ----- */
   async function faire(f) { if (occupe) return; occupe = true; try { await f(); } catch (e) { dire(e.message); } finally { occupe = false; montrerEtat(); if (ecran === 'salon' && S && !S.lance) dessinerSalon(); } }
   function clic(t) {
-    const a = t.dataset.el; if (!a) return false; const v = id => document.getElementById(id)?.value || '';
+    const a = t.dataset.el; if (!a) return false; if (a.startsWith('co-')) { pageCompte?.clic(a.slice(3)); return true; } const v = id => document.getElementById(id)?.value || '';
     if (ecran === 'formulaire') { form.nom = v('el-nom').trim(); form.code = propre(v('el-code')); }
     const rejoindre = async club => { const r = await rpc('rejoindre', { p_code: form.code, p_nom: form.nom, p_club: club }); garder({ code: r.code, jeton: r.jeton, nom: form.nom, club }); await reprendre({ code: r.code, jeton: r.jeton, n: r.n }); };
     const A = {
@@ -493,7 +500,7 @@ function brancher(E) {
     try {
       const sans = { cache: 'no-store' }, v = (await (await fetch('version.txt?' + Date.now(), sans)).text()).trim(); if (!/^\w{8}$/.test(v) || v === version || sessionStorage.getItem('version-essayee') === v) return;
       if (!(await (await fetch(location.pathname, { cache: 'reload' })).text()).includes(`content="${v}"`)) return;
-      const pris = () => E.enMatch() || E.occupe() || occupe || [...document.querySelectorAll('input:not([type]),input[type=text],textarea')].some(x => x.value); if (pris()) return;
+      const pris = () => E.enMatch() || E.occupe() || occupe || [...document.querySelectorAll('input:not([type]),input[type=text],input[type=email],input[type=password],textarea')].some(x => x.value); if (pris()) return;
       if (actif()) { await envoyer(); if (retard || pris()) return; } sessionStorage.setItem('version-essayee', v); location.reload();
     } catch {}
   }
@@ -504,7 +511,7 @@ function brancher(E) {
   function retour() { const c = E.lire('en-ligne-active'), p = c && !ferme && lireParties().find(p => p.code === c); if (p) reprendre(p); return !!p; }
   function choix(k) { (E.etat().futurs ??= {})[place()] = k; sauver(); }
   const vus = () => { try { return JSON.parse(E.lire('en-ligne-vus-' + S.code)) || {}; } catch { return {}; } };
-  return { blocBanc, voirTension, ouvrirFace, battre, noterInterviews, aide: t => AIDE + t.replace(/^<h3>.*?<\/h3><ol[^>]*>(<li>.*?<\/li>){2}/, '<h3>Le reste du jeu</h3><ol class="etapes">'), actif, clic, sauver, bouton, invitation, retour, rappel, etatJoueurs, quitter: sortir, blocDuel, pageLigne, finDuel, envoyer, enDuel: () => !!monCoup()?.avec.length, autres: x => E.etat().autresJ?.[x.competition] || [],
+  return { compte: () => pageCompte?.bouton() || '', blocBanc, voirTension, ouvrirFace, battre, noterInterviews, aide: t => AIDE + t.replace(/^<h3>.*?<\/h3><ol[^>]*>(<li>.*?<\/li>){2}/, '<h3>Le reste du jeu</h3><ol class="etapes">'), actif, clic, sauver, bouton, invitation, retour, rappel, etatJoueurs, quitter: sortir, blocDuel, pageLigne, finDuel, envoyer, enDuel: () => !!monCoup()?.avec.length, autres: x => E.etat().autresJ?.[x.competition] || [],
     vus, voir: cles => { const v = vus(); for (const k of cles) v[k] = 1; E.poser('en-ligne-vus-' + S.code, JSON.stringify(v)); }, choix, futur: () => E.etat().futurs?.[place()] };
 }
 racine.EnLigne = { fusion, avancer, accueillir, brancher, serrer, ouvrir, table, quand };
