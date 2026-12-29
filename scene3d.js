@@ -133,5 +133,5 @@ class Scene3D {
     this.pose(t); this.r.render(this.s, this.cam); return true;
   }
 }
-racine.Scene3D = Object.assign(Scene3D, { plan, ballon, suite });
+racine.Scene3D = Object.assign(Scene3D, { plan, ballon, suite, fichier });
 })(typeof window === 'undefined' ? globalThis : window);
