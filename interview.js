@@ -58,9 +58,9 @@ function ecrire(o, donner) {
   const z = $('#iv-texte'); e.saisie = () => { $('#iv-n').textContent = `${z.value.length} / ${MAX}`; $('[data-parler]').disabled = !propre(z.value); }; e.clic = x => { if (x.prete) { z.value = l[+x.prete]; e.saisie(); } if ('parler' in x && !fait) { const t = propre(z.value); if (!t) return; fait = true; z.blur(); debloquer(); donner(t); if (etat === e) fermer(); } };
 }
 function jouer(o, fini) {
-  const e = (ouvrir(o, 'parle'), etat), texte = propre(o.texte); let clos = false, arret = () => {}, garde = 0; const finir = () => { if (clos) return; clos = true; clearTimeout(garde); arret(); try { fini?.(); } finally { if (etat === e) fermer(); } };
+  const e = (ouvrir(o, 'parle'), etat), texte = propre(o.texte); let clos = false, arret = () => {}, garde = 0; const finir = () => { if (clos) return; clos = true; clearTimeout(garde); arret(); racine.Musique?.baisser(false); try { fini?.(); } finally { if (etat === e) fermer(); } };
   e.passer = finir; e.clic = x => { if ('passer' in x) finir(); }; $('.iv-b').innerHTML = `<div class="iv-c"><b>${h(o.nom)}</b><span>${h(e.k.court || e.k.nom)}</span><p aria-live="polite">${insec(texte) || '…'}</p></div><button data-passer>Passer</button>`;
-  e.texte = texte; e.i0 = 0; e.t0 = 0; e.parle = true; const lecture = texte.length / 14.5 + .4, silence = attente => { clearTimeout(garde); garde = setTimeout(finir, attente * 1000); };
+  racine.Musique?.baisser(true); e.texte = texte; e.i0 = 0; e.t0 = 0; e.parle = true; const lecture = texte.length / 14.5 + .4, silence = attente => { clearTimeout(garde); garde = setTimeout(finir, attente * 1000); };
   garde = setTimeout(finir, (lecture * 2.4 + 6) * 1000); arret = dire(texte, !!o.autre, i => { if (etat === e) { e.i0 = i; e.t0 = e.t; } }, ok => { if (clos) return; if (ok && e.t > 1) { e.parle = false; silence(.9); } else { const reste = Math.max(1.4, lecture - e.t); silence(reste + .9); setTimeout(() => { if (etat === e) e.parle = false; }, reste * 1000); } });
 }
 // Une phrase simple pour l'entraîneur d'en face.
