@@ -759,7 +759,7 @@ function equipes2d(m) {
 }
 function lancerDirect(duel) {
   const x = M.aJouer(etat).find(x => x.ligne.includes(monClub())); if (!x) return;
-  confsAdjoint(x); const m = M.commencer(etat, x); direct = { x, m, vue: 'match', autres: EL?.actif() ? EL.autres(x) : M.jouerAutres(etat, x), vitesse: 1, mode: lire('mode2d') || 'forts', pause: true, mi: false, acc: 0, file: [], vus: [], score: [0, 0], stats: null, dit: {} }; if (duel) { direct.duel = duel.ouvrir(m, voirDuel); if (direct.mode !== 'texte') direct.mode = 'entier'; }
+  confsAdjoint(x); const m = M.commencer(etat, x); direct = { x, m, vue: 'match', autres: EL?.actif() ? EL.autres(x) : M.jouerAutres(etat, x), vitesse: 1, mode: lire('mode2d') || 'forts', pause: true, mi: false, acc: 0, file: [], vus: [], score: [0, 0], stats: null, dit: {} }; if (duel) { direct.duel = duel.ouvrir(m, voirDuel); if (direct.mode !== 'texte') direct.mode = 'forts'; }
   $('#info').textContent = ''; scrollTo(0, 0); dessinerDirect(); direct.t2d = new Match2D($('#pelouse'), equipes2d(m), !!m.derby); mettre3d(); direct.t2d.possession(m.possession); photoStats(); direct.avant = performance.now(); direct.image = requestAnimationFrame(image2d);
   afficheDerby(m, () => causeries(m, 'avant', () => { direct.pause = false; majDirect(); Gui.regarder(); }));
 }
@@ -829,8 +829,8 @@ function avancerDuel(dt) {
   if (d.file.length) { const e = d.file.shift(); if (['but', 'occasion'].includes(e.type) && d.mode !== 'texte' && !X.vieux(e.min, e.type === 'but')) T.jouer(e, x => reveler(x)); else reveler(e); if (d.sale) majDirect(); return; }
   if (d.sale) { photoStats(); majDirect(); }
   if (d.m.fin) { d.finVu = true; d.vue = 'apercu'; if (parole) { parole = null; fen.close(); } photoStats(); majDirect(); return EL.ouvrirFace(); }
-  d.acc += dt; if (!X.pause() && X.maintenant() > 0) T.avancer(dt);
-  if (d.acc < .2 && !X.vieux(d.m.minute + 1)) return; const l = X.pas(); if (!l) return;
+  d.acc += dt; if (!X.pause() && X.maintenant() > 0) T.avancer(dt * 1.5);
+  if (d.acc < (X.maintenant() - X.heure(d.m.minute + 1) > 1500 ? .08 : .2) && !X.vieux(d.m.minute + 1)) return; const l = X.pas(); if (!l) return;
   d.acc = 0; d.file.push(...l); T.possession(d.m.possession); if (!l.some(e => e.type === 'but')) photoStats(); majDirect();
 }
 function image2d(t) {
@@ -882,8 +882,8 @@ function majDirect() {
   if (d.vue === 'scores') { const min = d.finVu ? 200 : m.minute, sc = d.autres.map(a => [0, 1].map(i => a.buts.filter(b => b[1] === i && b[0] <= min).length)); $('#ailleurs').innerHTML = `<h2>Autres scores</h2>${d.autres.map((a, i) => `<div class="${a.buts.some(b => b[0] <= min && b[0] > min - 4) ? 'chaud' : ''}"><span>${nomClub(a.clubs[0])}</span><b>${sc[i].join(' - ')}</b><span>${nomClub(a.clubs[1])}</span></div>`).join('') || '<p class="doux">Pas d’autre match de cette compétition en ce moment.</p>'}`; }
   const der = d.vus[d.vus.length - 1]; $('#derniere').innerHTML = der ? `<b>${der.min}'</b> ${phrase(der)}` : coupEnvoi(m); $('#derniere').className = der?.type || '';
   const e = [d.finVu, d.pause, d.vitesse, d.mode, d.vue, veut3d()].join(); if ($('#commandes').dataset.e !== e) { $('#commandes').dataset.e = e; $('.ecran').classList.toggle('sansimage', d.mode === 'texte');
-    $('#tetecmd').innerHTML = d.finVu ? d.duel && !d.interviews ? '' : '<button class="fort" data-fini>Continuer</button>' : d.duel ? `<b id="el-horloge" role="timer" aria-label="Temps restant">${d.duel.montre()}</b>` : `<button class="fort" data-pause aria-label="${d.pause ? 'Reprendre' : 'Pause'}">${icone(d.pause ? 'lecture' : 'pause')}<span>${d.pause ? 'Reprendre' : 'Pause'}</span></button>`;
-    $('#commandes').innerHTML = d.finVu ? '' : d.duel ? `<div class="choix" role="group" aria-label="Affichage">${[['entier', 'Match entier'], ['texte', 'Texte seul']].map(([k, n]) => `<button data-mode="${k}" aria-pressed="${d.mode === k}">${n}</button>`).join('')}</div>${bouton3d()}` : `<div class="choix" role="group" aria-label="Vitesse">${[1, 2, 3].map(v => `<button data-vitesse="${v}" aria-pressed="${d.vitesse === v}">x${TEMPO[v]}</button>`).join('')}</div><div class="choix" role="group" aria-label="Affichage">${[['forts', 'Temps forts'], ['entier', 'Match entier'], ['texte', 'Texte seul']].map(([k, n]) => `<button data-mode="${k}" aria-pressed="${d.mode === k}">${n}</button>`).join('')}</div>${bouton3d()}<button data-boutfin>Aller à la fin</button>`;
+    $('#tetecmd').innerHTML = d.finVu ? d.duel && !d.interviews ? '' : '<button class="fort" data-fini>Continuer</button>' : d.duel ? `<b id="el-horloge" role="timer" aria-label="Vitesse et temps">${d.duel.montre()}</b>` : `<button class="fort" data-pause aria-label="${d.pause ? 'Reprendre' : 'Pause'}">${icone(d.pause ? 'lecture' : 'pause')}<span>${d.pause ? 'Reprendre' : 'Pause'}</span></button>`;
+    $('#commandes').innerHTML = d.finVu ? '' : d.duel ? `<div class="choix" role="group" aria-label="Affichage">${[['forts', 'Temps forts'], ['texte', 'Texte seul']].map(([k, n]) => `<button data-mode="${k}" aria-pressed="${d.mode === k}">${n}</button>`).join('')}</div>${bouton3d()}` : `<div class="choix" role="group" aria-label="Vitesse">${[1, 2, 3].map(v => `<button data-vitesse="${v}" aria-pressed="${d.vitesse === v}">x${TEMPO[v]}</button>`).join('')}</div><div class="choix" role="group" aria-label="Affichage">${[['forts', 'Temps forts'], ['entier', 'Match entier'], ['texte', 'Texte seul']].map(([k, n]) => `<button data-mode="${k}" aria-pressed="${d.mode === k}">${n}</button>`).join('')}</div>${bouton3d()}<button data-boutfin>Aller à la fin</button>`;
     banc(); }
 }
 // Changements pendant le match : on touche le joueur qui sort et celui qui entre, dans l'ordre qu'on veut, ou on glisse une carte sur l'autre.
